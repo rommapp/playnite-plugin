@@ -1,6 +1,6 @@
-Thanks for helping make the RomM ecosystem safer for everyone.
+# Reporting Security Issues
 
-## Reporting Security Issues
+Thanks for helping make the RomM ecosystem safer for everyone.
 
 If you believe you have found a security vulnerability, please report it to us through coordinated disclosure.
 
