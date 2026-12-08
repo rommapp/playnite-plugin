@@ -16,6 +16,17 @@ If you would like to contribute to the project's [documentation](https://docs.ro
 
 **WIP**
 
+## Claude Code skills
+
+Shared skills for code review and writing come from the `rommapp-skills` marketplace ([rommapp/agent-skills](https://github.com/rommapp/agent-skills)). `.claude/settings.json` registers it once you trust the folder, but trusting it installs nothing, so install the plugins once per checkout:
+
+```sh
+claude plugin install "review@rommapp-skills" --scope project
+claude plugin install "writing@rommapp-skills" --scope project
+```
+
+They're namespaced, such as `/review:security-audit` and `/writing:plain-prose`.
+
 ## Pull Request Guidelines
 
 - Make sure your code follows the project's coding standards.
