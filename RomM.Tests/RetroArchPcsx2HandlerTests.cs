@@ -324,6 +324,59 @@ namespace RomM.Tests
             Assert.Contains("more than one PS2 core", request.FailureReason);
         }
 
+        // sort_savefiles_enable = false is a valid layout: the card sits directly in the save
+        // directory and there is no core folder to discover. Sync must still work.
+        [Fact]
+        public void Syncs_an_unsorted_card_directly_in_the_save_directory()
+        {
+            var baseDir = CreateUnsortedInstall("disabled");
+            Directory.CreateDirectory(Path.Combine(baseDir, "saves"));
+            var card = Path.Combine(baseDir, "saves", "Game.ps2");
+            File.WriteAllBytes(card, Encoding.ASCII.GetBytes("card"));
+
+            var target = new RetroArchSaveHandler().ResolveTarget(Request(baseDir));
+
+            Assert.NotNull(target);
+            Assert.True(target.Exists);
+            Assert.Equal("Game.ps2", target.FileName);
+
+            using (var prepared = target.PrepareUpload())
+            {
+                Assert.Equal(Encoding.ASCII.GetBytes("card"),
+                    Pcsx2MemoryCard.StripTrailer(File.ReadAllBytes(prepared.FilePath)));
+            }
+
+            target.ApplyDownload(Pcsx2MemoryCard.AppendTrailer(Encoding.ASCII.GetBytes("new")), null);
+
+            Assert.Equal(Encoding.ASCII.GetBytes("new"), File.ReadAllBytes(card));
+        }
+
+        [Fact]
+        public void Downloads_an_unsorted_card_when_the_save_directory_is_empty()
+        {
+            var baseDir = CreateUnsortedInstall("disabled");
+
+            var target = new RetroArchSaveHandler().ResolveTarget(Request(baseDir));
+
+            Assert.NotNull(target);
+            target.ApplyDownload(Pcsx2MemoryCard.AppendTrailer(Encoding.ASCII.GetBytes("new")), null);
+
+            Assert.Equal(Encoding.ASCII.GetBytes("new"),
+                File.ReadAllBytes(Path.Combine(baseDir, "saves", "Game.ps2")));
+        }
+
+        // Without a core folder the option comes from retroarch-core-options.cfg, and the
+        // shared-card guard has to keep working from there.
+        [Fact]
+        public void Reads_the_global_shared_card_option_for_an_unsorted_setup()
+        {
+            var baseDir = CreateUnsortedInstall("enabled");
+            var request = Request(baseDir);
+
+            Assert.Null(new RetroArchSaveHandler().ResolveTarget(request));
+            Assert.Contains("Shared Memory Cards", request.FailureReason);
+        }
+
         private SaveTargetRequest Request(string baseDir)
         {
             return new SaveTargetRequest
@@ -332,6 +385,24 @@ namespace RomM.Tests
                 Profile = new BuiltInEmulatorProfile { Name = "PCSX2" },
                 ContentPath = Path.Combine(baseDir, "roms", "Game", "Game.iso"),
             };
+        }
+
+        /// <summary>
+        /// A RetroArch install that keeps PS2 cards directly in the save directory (no per-core
+        /// sorting) and records the shared-card option in the global core options file.
+        /// </summary>
+        private string CreateUnsortedInstall(string sharedMemoryCards)
+        {
+            var baseDir = Path_("retroarch");
+            Directory.CreateDirectory(baseDir);
+
+            File.WriteAllText(Path.Combine(baseDir, "retroarch.cfg"),
+                "savefile_directory = \":\\saves\"\nsort_savefiles_enable = \"false\"\n");
+
+            File.WriteAllText(Path.Combine(baseDir, "retroarch-core-options.cfg"),
+                "pcsx2_shared_memory_cards = \"" + sharedMemoryCards + "\"\n");
+
+            return baseDir;
         }
 
         /// <summary>

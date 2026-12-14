@@ -128,7 +128,10 @@ namespace RomM.Saves.Handlers
             var coreFolder = ResolvePcsx2CoreFolder(configRoot, saveRoot, launchedFolder);
             var coreFolders = FindPcsx2CoreFolders(configRoot, saveRoot);
 
-            if (coreFolder == null)
+            // A core folder only exists when sort_savefiles_enable is on. Without it, the card sits
+            // directly in the save directory and there is nothing to discover; requiring a folder
+            // here would stop sync for an otherwise valid setup.
+            if (RetroArchConfig.SortsSaveFilesByCore(cfg) && coreFolder == null)
             {
                 if (coreFolders.Count > 1)
                 {

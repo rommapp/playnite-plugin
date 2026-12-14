@@ -126,9 +126,19 @@ namespace RomM.Saves
                     // device). We only resolved a local path for THIS game, so apply only its operations;
                     // other ROMs are handled when their own games sync.
                     var operations = negotiation.Operations ?? new List<RomMSyncOperation>();
-                    foreach (var op in operations.Where(o => o.RomId == romId))
+                    var gameOperations = operations.Where(o => o.RomId == romId).ToList();
+                    foreach (var op in gameOperations)
                     {
                         ApplyOperation(op, deviceId, negotiation.SessionId, target, outcome, cancellationToken);
+                    }
+
+                    // RomM tracks saves already delivered to each device. If a local PS2 card is
+                    // later removed, negotiate can legitimately return no download even though the
+                    // server still has it. Recover the newest compatible card only in that missing-
+                    // file case; never override a local card or a successful negotiated transfer.
+                    if (!target.Exists && outcome.Downloaded == 0 && target is Pcsx2MemoryCardSaveTarget)
+                    {
+                        RecoverMissingPcsx2Card(romId, deviceId, negotiation.SessionId, target, outcome, cancellationToken);
                     }
 
                     CompleteSession(negotiation.SessionId,
@@ -335,6 +345,60 @@ namespace RomM.Saves
 
             ConfirmDownloaded(op.SaveId.Value, deviceId, ct);
             return true;
+        }
+
+        private void RecoverMissingPcsx2Card(
+            int romId,
+            string deviceId,
+            int sessionId,
+            SaveTarget target,
+            SyncOutcome outcome,
+            CancellationToken ct)
+        {
+            try
+            {
+                var url = RomMUrl.Combine(Settings.RomMHost, $"api/saves?rom_id={romId}");
+                string body;
+                using (var response = HttpClientSingleton.Instance.GetAsync(url, ct).GetAwaiter().GetResult())
+                {
+                    response.EnsureSuccessStatusCode();
+                    body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                }
+
+                var saveList = JsonConvert.DeserializeObject<RomMSaveListResponse>(body, JsonSettings);
+                var save = RomMSaveRecovery.FindLatestPcsx2Save(saveList?.Value, romId, target.Slot);
+                if (save == null)
+                {
+                    Logger.Warn($"[SaveSync] No compatible server PS2 memory card was found to restore rom {romId}.");
+                    return;
+                }
+
+                var operation = new RomMSyncOperation
+                {
+                    Action = RomMSyncAction.Download,
+                    RomId = romId,
+                    SaveId = save.Id,
+                    FileName = save.FileName,
+                    Slot = save.Slot,
+                    Emulator = save.Emulator,
+                    ServerUpdatedAt = save.UpdatedAt,
+                };
+
+                Logger.Warn($"[SaveSync] Local PS2 memory card is missing for rom {romId}; restoring server save {save.Id} ({save.Emulator}).");
+                if (Download(operation, deviceId, sessionId, target, ct))
+                    outcome.Downloaded++;
+                else
+                    outcome.Failed++;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(ex, $"[SaveSync] Could not recover the missing PS2 memory card for rom {romId}.");
+                outcome.Failed++;
+            }
         }
 
         private void ConfirmDownloaded(int saveId, string deviceId, CancellationToken ct)
