@@ -377,6 +377,30 @@ namespace RomM.Tests
             Assert.Contains("Shared Memory Cards", request.FailureReason);
         }
 
+        // Unsorted saves do not need a core save folder, but multiple .opt folders without a
+        // launched-core hint make the shared-card option unknowable. Do not silently fall back to
+        // the global setting because it might be overridden by the active core's .opt.
+        [Fact]
+        public void Refuses_unsorted_sync_when_multiple_core_option_folders_cannot_be_disambiguated()
+        {
+            var baseDir = CreateUnsortedInstall("disabled");
+            var firstFolder = Path.Combine(baseDir, "config", "LRPS2");
+            var secondFolder = Path.Combine(baseDir, "config", "ParaLLEl PS2");
+            Directory.CreateDirectory(firstFolder);
+            Directory.CreateDirectory(secondFolder);
+            File.WriteAllText(Path.Combine(firstFolder, "LRPS2.opt"),
+                "pcsx2_shared_memory_cards = \"disabled\"\n");
+            File.WriteAllText(Path.Combine(secondFolder, "ParaLLEl PS2.opt"),
+                "pcsx2_shared_memory_cards = \"enabled\"\n");
+
+            var request = Request(baseDir);
+
+            Assert.Null(new RetroArchSaveHandler().ResolveTarget(request));
+            Assert.Contains("more than one PS2 core", request.FailureReason);
+            Assert.Contains("LRPS2", request.FailureReason);
+            Assert.Contains("ParaLLEl PS2", request.FailureReason);
+        }
+
         private SaveTargetRequest Request(string baseDir)
         {
             return new SaveTargetRequest

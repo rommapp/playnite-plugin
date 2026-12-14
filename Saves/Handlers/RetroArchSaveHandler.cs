@@ -126,19 +126,23 @@ namespace RomM.Saves.Handlers
             // the download destination to a folder the launched core never reads.
             var launchedFolder = FindLaunchedPcsx2CoreFolder(baseDir, request.Profile);
             var coreFolder = ResolvePcsx2CoreFolder(configRoot, saveRoot, launchedFolder);
+            var optionFolders = FindPcsx2OptionFolders(configRoot);
             var coreFolders = FindPcsx2CoreFolders(configRoot, saveRoot);
+            var sortingByCore = RetroArchConfig.SortsSaveFilesByCore(cfg);
+            var optionsAreAmbiguous = coreFolder == null && optionFolders.Count > 1;
 
-            // A core folder only exists when sort_savefiles_enable is on. Without it, the card sits
-            // directly in the save directory and there is nothing to discover; requiring a folder
-            // here would stop sync for an otherwise valid setup.
-            if (RetroArchConfig.SortsSaveFilesByCore(cfg) && coreFolder == null)
+            // A save folder is only required when sort_savefiles_enable is on. However, the active
+            // options folder must still be known: without it we could miss Shared Memory Cards being
+            // enabled in one of several core .opt files and sync a card the running core ignores.
+            if (optionsAreAmbiguous || (sortingByCore && coreFolder == null))
             {
-                if (coreFolders.Count > 1)
+                var ambiguousFolders = optionsAreAmbiguous ? optionFolders : coreFolders;
+                if (ambiguousFolders.Count > 1)
                 {
                     request.FailureReason =
                         "RetroArch has options or saves for more than one PS2 core build (" +
-                        string.Join(", ", coreFolders) + "), so it is not clear which folder this game uses. " +
-                        "Remove the folder of the core you no longer use, then sync again.";
+                        string.Join(", ", ambiguousFolders) + "), so it is not clear which folder this game uses. " +
+                        "Remove the folder of the core you no longer use, or make the launched core identifiable, then sync again.";
                     request.Logger?.Warn(
                         $"[SaveSync] {request.Game?.Name}: several PCSX2 core folders exist and none can be tied to the launched core.");
                 }
