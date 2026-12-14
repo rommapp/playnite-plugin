@@ -33,12 +33,24 @@ namespace RomM.Tests
         {
             const string json = "{\"value\":[{\"id\":68,\"rom_id\":6092,\"file_name\":\"Game.ps2\",\"file_extension\":\"ps2\",\"slot\":\"autosave\",\"emulator\":\"retroarch\",\"updated_at\":\"2026-12-14T01:57:49+00:00\",\"missing_from_fs\":false}],\"Count\":1}";
 
-            var response = JsonConvert.DeserializeObject<RomMSaveListResponse>(json);
-            var selected = RomMSaveRecovery.FindLatestPcsx2Save(response.Value, 6092, "autosave");
+            var saves = RomMSaveRecovery.ParseSaveList(json);
+            var selected = RomMSaveRecovery.FindLatestPcsx2Save(saves, 6092, "autosave");
 
             Assert.NotNull(selected);
             Assert.Equal(68, selected.Id);
             Assert.Equal("Game.ps2", selected.FileName);
+        }
+
+        [Fact]
+        public void Parses_the_raw_array_returned_by_the_saves_endpoint()
+        {
+            const string json = "[{\"id\":68,\"rom_id\":6092,\"file_name\":\"Game.ps2\",\"file_extension\":\"ps2\",\"slot\":\"autosave\",\"emulator\":\"retroarch\",\"updated_at\":\"2026-12-14T01:57:49+00:00\",\"missing_from_fs\":false}]";
+
+            var saves = RomMSaveRecovery.ParseSaveList(json);
+            var selected = RomMSaveRecovery.FindLatestPcsx2Save(saves, 6092, "autosave");
+
+            Assert.NotNull(selected);
+            Assert.Equal(68, selected.Id);
         }
 
         private static RomMSaveRecord Save(

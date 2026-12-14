@@ -365,8 +365,8 @@ namespace RomM.Saves
                     body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                 }
 
-                var saveList = JsonConvert.DeserializeObject<RomMSaveListResponse>(body, JsonSettings);
-                var save = RomMSaveRecovery.FindLatestPcsx2Save(saveList?.Value, romId, target.Slot);
+                var saves = RomMSaveRecovery.ParseSaveList(body, JsonSettings);
+                var save = RomMSaveRecovery.FindLatestPcsx2Save(saves, romId, target.Slot);
                 if (save == null)
                 {
                     Logger.Warn($"[SaveSync] No compatible server PS2 memory card was found to restore rom {romId}.");

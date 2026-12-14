@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace RomM.Models.RomM.Save
 {
@@ -144,6 +145,26 @@ namespace RomM.Models.RomM.Save
 
     internal static class RomMSaveRecovery
     {
+        /// <summary>Parses both RomM API response shapes: a raw array or an object containing value.</summary>
+        internal static List<RomMSaveRecord> ParseSaveList(string json, JsonSerializerSettings settings = null)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+                return new List<RomMSaveRecord>();
+
+            var token = JToken.Parse(json);
+            if (token.Type == JTokenType.Array)
+                return token.ToObject<List<RomMSaveRecord>>(JsonSerializer.Create(settings)) ?? new List<RomMSaveRecord>();
+
+            if (token.Type == JTokenType.Object)
+            {
+                var value = token["value"] ?? token["items"];
+                if (value is JArray)
+                    return value.ToObject<List<RomMSaveRecord>>(JsonSerializer.Create(settings)) ?? new List<RomMSaveRecord>();
+            }
+
+            return new List<RomMSaveRecord>();
+        }
+
         /// <summary>
         /// Selects the newest compatible Argosy/RetroArch PS2 autosave for a ROM. Other emulator
         /// formats are deliberately excluded because they cannot be written as a raw .ps2 card.
