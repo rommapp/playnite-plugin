@@ -24,15 +24,53 @@ namespace RomM.Saves
         /// would keep starting without the save that was just downloaded.
         /// </param>
         /// <param name="existingPath">
-        /// The card the emulator is actually using, when one was found. Hashing and upload read it
-        /// in preference to <paramref name="writePath"/>, so progress kept in an older folder is
-        /// still negotiated; after a download the two collapse to <paramref name="writePath"/>.
+        /// The card found when the configured path is empty, usually in an older core folder. It is
+        /// copied to <paramref name="writePath"/> immediately: negotiating from the old location
+        /// alone would let a no-op (identical server bytes) or an upload finish without ever putting
+        /// the progress where the current core reads it.
         /// </param>
         public Pcsx2MemoryCardSaveTarget(string emulatorTag, string writePath, string existingPath)
         {
             EmulatorTag = emulatorTag;
             _writePath = writePath;
-            _readPath = existingPath ?? writePath;
+
+            // The configured card wins when it exists; otherwise the older card is the fallback.
+            _readPath = File.Exists(writePath) || string.IsNullOrEmpty(existingPath)
+                ? writePath
+                : existingPath;
+
+            // A card left in an older core folder is not the file the current core reads. Move a
+            // copy into place before negotiate can decide there is nothing to do; otherwise a
+            // no-op or an upload leaves the progress behind and the next launch starts without the
+            // save that sync just reported as present.
+            if (!SamePath(_readPath, _writePath) && File.Exists(_readPath) && !File.Exists(_writePath))
+            {
+                var directory = Path.GetDirectoryName(_writePath);
+                if (!string.IsNullOrEmpty(directory))
+                    Directory.CreateDirectory(directory);
+
+                var updatedAtUtc = File.GetLastWriteTimeUtc(_readPath);
+                File.Copy(_readPath, _writePath, overwrite: false);
+
+                try
+                {
+                    File.SetLastWriteTimeUtc(_writePath, updatedAtUtc);
+                }
+                catch
+                {
+                    // The bytes are what matters; the timestamp only affects which side wins a tie.
+                }
+
+                _readPath = _writePath;
+            }
+        }
+
+        private static bool SamePath(string first, string second)
+        {
+            if (string.IsNullOrEmpty(first) || string.IsNullOrEmpty(second))
+                return false;
+
+            return string.Equals(Path.GetFullPath(first), Path.GetFullPath(second), StringComparison.OrdinalIgnoreCase);
         }
 
         public override string EmulatorTag { get; }

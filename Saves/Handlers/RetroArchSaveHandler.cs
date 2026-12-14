@@ -118,9 +118,42 @@ namespace RomM.Saves.Handlers
             string baseDir,
             string configRoot)
         {
-            // The option files follow retroarch.cfg, which is not always in the install directory:
-            // an installed RetroArch keeps both under %AppData%\RetroArch.
-            var sharedCards = ReadPcsx2Option(configRoot, "pcsx2_shared_memory_cards");
+            var saveRoot = RetroArchConfig.ResolveCoreFolderRoot(cfg, request.ContentPath, baseDir);
+            var gameName = Path.GetFileNameWithoutExtension(request.ContentPath);
+
+            // Which core build is running is decided by that core, never by which options file was
+            // touched last: an old build's file being newer must not steer the shared-card guard or
+            // the download destination to a folder the launched core never reads.
+            var launchedFolder = FindLaunchedPcsx2CoreFolder(baseDir, request.Profile);
+            var coreFolder = ResolvePcsx2CoreFolder(configRoot, saveRoot, launchedFolder);
+            var coreFolders = FindPcsx2CoreFolders(configRoot, saveRoot);
+
+            if (coreFolder == null)
+            {
+                if (coreFolders.Count > 1)
+                {
+                    request.FailureReason =
+                        "RetroArch has options or saves for more than one PS2 core build (" +
+                        string.Join(", ", coreFolders) + "), so it is not clear which folder this game uses. " +
+                        "Remove the folder of the core you no longer use, then sync again.";
+                    request.Logger?.Warn(
+                        $"[SaveSync] {request.Game?.Name}: several PCSX2 core folders exist and none can be tied to the launched core.");
+                }
+                else
+                {
+                    request.FailureReason =
+                        $"RetroArch has not created the save folder for its PCSX2 core yet, so there is nowhere for " +
+                        $"{request.Game?.Name}'s memory card to go. Launch the game once with per-game memory cards enabled, then sync again.";
+                    request.Logger?.Warn(
+                        $"[SaveSync] {request.Game?.Name}: no PCSX2 save folder under '{saveRoot}' to place a memory card in.");
+                }
+
+                return null;
+            }
+
+            // A game-specific options file is loaded instead of the core/global one, so the guard
+            // has to read the same value the core will actually use for this game.
+            var sharedCards = ReadPcsx2Option(configRoot, coreFolder, gameName, "pcsx2_shared_memory_cards");
             if (string.Equals(sharedCards, "enabled", StringComparison.OrdinalIgnoreCase))
             {
                 request.FailureReason =
@@ -137,23 +170,6 @@ namespace RomM.Saves.Handlers
                     $"[SaveSync] {request.Game?.Name}: pcsx2_shared_memory_cards was not found; assuming per-game memory cards.");
             }
 
-            var saveRoot = RetroArchConfig.ResolveCoreFolderRoot(cfg, request.ContentPath, baseDir);
-
-            string coreFolder = null;
-            if (RetroArchConfig.SortsSaveFilesByCore(cfg))
-            {
-                coreFolder = ResolvePcsx2CoreFolder(configRoot, saveRoot);
-                if (coreFolder == null)
-                {
-                    request.FailureReason =
-                        $"RetroArch has not created the save folder for its PCSX2 core yet, so there is nowhere for " +
-                        $"{request.Game?.Name}'s memory card to go. Launch the game once with per-game memory cards enabled, then sync again.";
-                    request.Logger?.Warn(
-                        $"[SaveSync] {request.Game?.Name}: no PCSX2 save folder under '{saveRoot}' to place a memory card in.");
-                    return null;
-                }
-            }
-
             var expectedPath = RetroArchConfig.ResolveSaveFilePath(
                 cfg, request.ContentPath, coreFolder, baseDir, Pcsx2MemoryCard.SaveExtension);
             if (string.IsNullOrEmpty(expectedPath))
@@ -166,69 +182,106 @@ namespace RomM.Saves.Handlers
             // path, so they land in the folder the current configuration says the core reads.
             var existing = File.Exists(expectedPath)
                 ? expectedPath
-                : FindExistingSave(saveRoot, Path.GetFileNameWithoutExtension(request.ContentPath),
-                    Pcsx2MemoryCard.SaveExtension);
+                : FindExistingSave(saveRoot, gameName, Pcsx2MemoryCard.SaveExtension);
 
             return new Pcsx2MemoryCardSaveTarget(EmulatorTag, expectedPath, existing);
         }
 
         /// <summary>
         /// The folder under the save root that RetroArch is using for the PCSX2 core, or null when
-        /// it has never run with this core in a layout that sorts saves by core.
+        /// it cannot be told apart from another core build.
         ///
-        /// The core options file is the authoritative signal: RetroArch names
-        /// <c>config\&lt;core&gt;\&lt;core&gt;.opt</c> and <c>saves\&lt;core&gt;</c> with the same
-        /// library name, and the PCSX2 core's options are recognisable by their <c>pcsx2_</c> keys.
-        /// A profile name ("PCSX2") or the .info file's "LRPS2" would both name the wrong folder.
+        /// RetroArch names <c>config\&lt;core&gt;\&lt;core&gt;.opt</c> and <c>saves\&lt;core&gt;</c>
+        /// with the same library name, and the PCSX2 core's options are recognisable by their
+        /// <c>pcsx2_</c> keys. A profile name ("PCSX2") or a stale .info name ("LRPS2") would name
+        /// the wrong folder, so the launched core's own .info is only used when the folder it names
+        /// actually exists.
         /// </summary>
         internal static string ResolvePcsx2CoreFolder(string configRoot, string saveRoot)
         {
-            if (string.IsNullOrEmpty(saveRoot))
-                return null;
+            return ResolvePcsx2CoreFolder(configRoot, saveRoot, null);
+        }
 
-            // The core options file names the folder even before the first game has been launched,
-            // which matters for the first download: the folder may not exist yet, but RetroArch
-            // will look for it under the name its own options file records.
-            var fromConfig = ConfiguredPcsx2CoreFolder(configRoot);
+        /// <summary>
+        /// Resolves the core folder with an optional name taken from the launched core's .info file.
+        /// An install that has been through more than one PS2 core build keeps several option and
+        /// save folders; picking the newest file would let a stale build decide the shared-card
+        /// guard and the download folder. The launched core wins, then a single remaining folder;
+        /// several unexplained folders are reported as ambiguous instead of guessed.
+        /// </summary>
+        internal static string ResolvePcsx2CoreFolder(string configRoot, string saveRoot, string launchedFolder)
+        {
+            var optionFolders = FindPcsx2OptionFolders(configRoot);
+            var saveFolders = FindPcsx2SaveFolders(saveRoot);
 
-            List<string> folders = new List<string>();
-            if (Directory.Exists(saveRoot))
+            if (!string.IsNullOrEmpty(launchedFolder))
             {
-                try
-                {
-                    folders = Directory.EnumerateDirectories(saveRoot)
-                        .Select(Path.GetFileName)
-                        .Where(IsPcsx2FolderName)
-                        .ToList();
-                }
-                catch
-                {
-                    folders = new List<string>();
-                }
+                var launched = optionFolders
+                    .Concat(saveFolders)
+                    .FirstOrDefault(f => string.Equals(f, launchedFolder, StringComparison.OrdinalIgnoreCase));
+
+                if (launched != null)
+                    return launched;
             }
 
-            if (fromConfig != null)
-            {
-                var existing = folders.FirstOrDefault(f => string.Equals(f, fromConfig, StringComparison.OrdinalIgnoreCase));
-                return existing ?? fromConfig;
-            }
+            var candidates = optionFolders
+                .Concat(saveFolders)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
 
-            if (folders.Count == 0)
+            if (candidates.Count == 0)
                 return null;
 
-            if (folders.Count == 1)
-                return folders[0];
+            if (candidates.Count == 1)
+                return candidates[0];
 
-            // More than one folder in the tree matches a PCSX2 spelling. A folder that already
-            // holds a card is the one the core has actually written; otherwise the most recently
-            // touched folder is the best guess.
-            var withCard = folders.FirstOrDefault(f => ContainsPcsx2Card(Path.Combine(saveRoot, f)));
-            if (withCard != null)
-                return withCard;
+            // Exactly one folder still holds core options: that is the build RetroArch actually
+            // ran. A folder without options is not proof of anything (it can be an empty leftover
+            // from an older layout), so it must not win here.
+            if (optionFolders.Count == 1)
+                return optionFolders[0];
 
-            return folders
-                .OrderByDescending(f => DirectoryTimestamp(Path.Combine(saveRoot, f)))
-                .First();
+            // Options for several builds with no way to tell which one was launched. Returning one
+            // would write the card where the running core may never look, so let the caller report
+            // the ambiguity.
+            if (optionFolders.Count > 1)
+                return null;
+
+            // No options at all, but several save folders: only one the core has written cards into
+            // is evidence of use.
+            var withCards = candidates
+                .Where(f => ContainsPcsx2Card(Path.Combine(saveRoot, f)))
+                .ToList();
+
+            return withCards.Count == 1 ? withCards[0] : null;
+        }
+
+        private static List<string> FindPcsx2SaveFolders(string saveRoot)
+        {
+            var folders = new List<string>();
+            if (string.IsNullOrEmpty(saveRoot) || !Directory.Exists(saveRoot))
+                return folders;
+
+            try
+            {
+                folders.AddRange(Directory.EnumerateDirectories(saveRoot)
+                    .Select(Path.GetFileName)
+                    .Where(IsPcsx2FolderName));
+            }
+            catch
+            {
+                // An unreadable saves tree only costs the folder hint, not the sync.
+            }
+
+            return folders;
+        }
+
+        private static List<string> FindPcsx2CoreFolders(string configRoot, string saveRoot)
+        {
+            return FindPcsx2OptionFolders(configRoot)
+                .Concat(FindPcsx2SaveFolders(saveRoot))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
 
         internal static bool IsPcsx2Core(string coreName)
@@ -240,14 +293,83 @@ namespace RomM.Saves.Handlers
             return Pcsx2CoreNames.Any(n => string.Equals(n, normalized, StringComparison.Ordinal));
         }
 
-        private static string ConfiguredPcsx2CoreFolder(string configRoot)
+        /// <summary>
+        /// The library name the launched core reports, taken from the .info file RetroArch loads
+        /// alongside that core. This is the same name RetroArch uses for its config and save
+        /// folders, so it ties the options to the running build. Null when the profile does not
+        /// identify a core or the install has no matching .info file.
+        /// </summary>
+        internal static string FindLaunchedPcsx2CoreFolder(string installDir, EmulatorProfile profile)
         {
-            var optionFile = FindPcsx2CoreOptionFile(configRoot);
-            if (optionFile == null)
+            var coreName = ResolveCoreName(profile);
+            if (string.IsNullOrEmpty(coreName) || string.IsNullOrEmpty(installDir))
                 return null;
 
-            var folder = Path.GetFileName(Path.GetDirectoryName(optionFile));
-            return string.IsNullOrEmpty(folder) ? null : folder;
+            var infoFile = FindCoreInfoFile(installDir, coreName);
+            if (infoFile == null)
+                return null;
+
+            var libraryName = ReadInfoValue(infoFile, "corename");
+            return IsPcsx2FolderName(libraryName) ? libraryName : null;
+        }
+
+        private static string FindCoreInfoFile(string installDir, string coreName)
+        {
+            var infoRoot = Path.Combine(installDir, "info");
+            if (!Directory.Exists(infoRoot))
+                return null;
+
+            var normalized = NormalizeCoreName(coreName);
+            if (string.IsNullOrEmpty(normalized))
+                return null;
+
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(infoRoot, "*.info"))
+                {
+                    var stem = Path.GetFileNameWithoutExtension(file);
+                    if (stem.EndsWith("_libretro", StringComparison.OrdinalIgnoreCase))
+                        stem = stem.Substring(0, stem.Length - "_libretro".Length);
+
+                    if (string.Equals(NormalizeCoreName(stem), normalized, StringComparison.Ordinal))
+                        return file;
+                }
+            }
+            catch
+            {
+                // No readable info means no launched-core hint, not a failed sync.
+            }
+
+            return null;
+        }
+
+        private static string ReadInfoValue(string path, string key)
+        {
+            try
+            {
+                foreach (var line in File.ReadLines(path))
+                {
+                    var trimmed = line.Trim();
+                    if (!trimmed.StartsWith(key, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var rest = trimmed.Substring(key.Length).TrimStart();
+                    if (rest.Length == 0 || rest[0] != '=')
+                        continue;
+
+                    var value = rest.Substring(1).Trim();
+                    if (value.Length >= 2 && value[0] == '"' && value[value.Length - 1] == '"')
+                        value = value.Substring(1, value.Length - 2);
+
+                    return value;
+                }
+            }
+            catch
+            {
+                // Treated as "no value".
+            }
+
+            return null;
         }
 
         /// <summary>
@@ -258,12 +380,39 @@ namespace RomM.Saves.Handlers
         /// </summary>
         internal static string ReadPcsx2Option(string configRoot, string key)
         {
-            var optionFile = FindPcsx2CoreOptionFile(configRoot);
-            if (optionFile != null)
+            return ReadPcsx2Option(configRoot, null, null, key);
+        }
+
+        /// <summary>
+        /// Reads a PCSX2 option for a specific core folder and game. RetroArch loads a game-specific
+        /// .opt <em>instead of</em> the core and global files, so when one exists its contents are
+        /// authoritative -- a missing key means the core's default, not "look in another build's
+        /// file". Without a game-specific file the per-core file wins over the global one.
+        /// </summary>
+        internal static string ReadPcsx2Option(string configRoot, string coreFolder, string gameName, string key)
+        {
+            var optionFolder = string.IsNullOrEmpty(coreFolder)
+                ? SinglePcsx2OptionFolder(configRoot)
+                : Path.Combine(configRoot ?? string.Empty, "config", coreFolder);
+
+            if (!string.IsNullOrEmpty(optionFolder) && Directory.Exists(optionFolder))
             {
-                var options = RetroArchConfig.Parse(File.ReadAllText(optionFile));
-                if (options.TryGetValue(key, out var value) && !string.IsNullOrEmpty(value))
-                    return value;
+                var gameFile = FindOptionFile(optionFolder, gameName);
+                if (gameFile != null && ContainsPcsx2Option(gameFile))
+                {
+                    var gameOptions = RetroArchConfig.Parse(File.ReadAllText(gameFile));
+                    return gameOptions.TryGetValue(key, out var gameValue) && !string.IsNullOrEmpty(gameValue)
+                        ? gameValue
+                        : null;
+                }
+
+                var coreFile = FindCoreOptionFile(optionFolder);
+                if (coreFile != null)
+                {
+                    var coreOptions = RetroArchConfig.Parse(File.ReadAllText(coreFile));
+                    if (coreOptions.TryGetValue(key, out var coreValue) && !string.IsNullOrEmpty(coreValue))
+                        return coreValue;
+                }
             }
 
             if (!string.IsNullOrEmpty(configRoot))
@@ -280,26 +429,34 @@ namespace RomM.Saves.Handlers
             return null;
         }
 
-        private static string FindPcsx2CoreOptionFile(string configRoot)
+        private static string SinglePcsx2OptionFolder(string configRoot)
         {
+            var folders = FindPcsx2OptionFolders(configRoot);
+            return folders.Count == 1
+                ? Path.Combine(configRoot, "config", folders[0])
+                : null;
+        }
+
+        private static List<string> FindPcsx2OptionFolders(string configRoot)
+        {
+            var folders = new List<string>();
             if (string.IsNullOrEmpty(configRoot))
-                return null;
+                return folders;
 
             var optionsRoot = Path.Combine(configRoot, "config");
             if (!Directory.Exists(optionsRoot))
-                return null;
-
-            var matches = new List<string>();
+                return folders;
 
             try
             {
                 foreach (var folder in Directory.EnumerateDirectories(optionsRoot))
                 {
-                    foreach (var file in Directory.EnumerateFiles(folder, "*.opt", SearchOption.TopDirectoryOnly))
-                    {
-                        if (ContainsPcsx2Option(file))
-                            matches.Add(file);
-                    }
+                    var hasPcsx2Options = Directory
+                        .EnumerateFiles(folder, "*.opt", SearchOption.TopDirectoryOnly)
+                        .Any(ContainsPcsx2Option);
+
+                    if (hasPcsx2Options)
+                        folders.Add(Path.GetFileName(folder));
                 }
             }
             catch
@@ -307,22 +464,42 @@ namespace RomM.Saves.Handlers
                 // An unreadable config tree only costs the guard, not the sync.
             }
 
-            // An install that has been through more than one core build can keep several option
-            // folders; the newest one belongs to the core that is actually installed.
-            return matches
-                .OrderByDescending(FileTimestamp)
-                .FirstOrDefault();
+            return folders;
         }
 
-        private static DateTime FileTimestamp(string path)
+        private static string FindOptionFile(string folder, string gameName)
         {
+            if (string.IsNullOrEmpty(gameName))
+                return null;
+
+            var expected = gameName + ".opt";
+
             try
             {
-                return File.GetLastWriteTimeUtc(path);
+                return Directory
+                    .EnumerateFiles(folder, "*.opt", SearchOption.TopDirectoryOnly)
+                    .FirstOrDefault(f => string.Equals(Path.GetFileName(f), expected, StringComparison.OrdinalIgnoreCase));
             }
             catch
             {
-                return DateTime.MinValue;
+                return null;
+            }
+        }
+
+        private static string FindCoreOptionFile(string optionFolder)
+        {
+            // RetroArch names the per-core file after the folder ("ParaLLEl PS2\ParaLLEl PS2.opt").
+            var expected = Path.GetFileName(optionFolder) + ".opt";
+
+            try
+            {
+                return Directory
+                    .EnumerateFiles(optionFolder, "*.opt", SearchOption.TopDirectoryOnly)
+                    .FirstOrDefault(f => string.Equals(Path.GetFileName(f), expected, StringComparison.OrdinalIgnoreCase));
+            }
+            catch
+            {
+                return null;
             }
         }
 
@@ -355,18 +532,6 @@ namespace RomM.Saves.Handlers
             catch
             {
                 return false;
-            }
-        }
-
-        private static DateTime DirectoryTimestamp(string folder)
-        {
-            try
-            {
-                return Directory.GetLastWriteTimeUtc(folder);
-            }
-            catch
-            {
-                return DateTime.MinValue;
             }
         }
 

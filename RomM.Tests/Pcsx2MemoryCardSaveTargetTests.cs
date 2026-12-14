@@ -142,18 +142,26 @@ namespace RomM.Tests
             Assert.Equal(serverTime, target.UpdatedAtUtc);
         }
 
+        // A card left in an older core folder has to be copied to the configured path before it is
+        // reported. Otherwise a no-op (identical server bytes) or an upload would finish without
+        // ever putting the progress where the current core reads it.
         [Fact]
-        public void Reads_the_card_it_found_rather_than_the_configured_path()
+        public void Copies_the_card_it_found_to_the_configured_path_before_reporting_it()
         {
             var configured = Path_("Game.ps2");
             var existing = Path.Combine(_dir, "other-folder", "Game.ps2");
             Directory.CreateDirectory(Path.GetDirectoryName(existing));
             File.WriteAllBytes(existing, Encoding.ASCII.GetBytes("old"));
+            var updatedAt = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(existing, updatedAt);
 
             var target = new Pcsx2MemoryCardSaveTarget("retroarch", configured, existing);
 
             Assert.True(target.Exists);
-            Assert.Equal(Pcsx2MemoryCard.Md5HexWithTrailer(existing), target.ContentHash());
+            Assert.Equal(Encoding.ASCII.GetBytes("old"), File.ReadAllBytes(configured));
+            Assert.Equal(Encoding.ASCII.GetBytes("old"), File.ReadAllBytes(existing));
+            Assert.Equal(updatedAt, target.UpdatedAtUtc);
+            Assert.Equal(Pcsx2MemoryCard.Md5HexWithTrailer(configured), target.ContentHash());
 
             using (var prepared = target.PrepareUpload())
             {
@@ -162,9 +170,25 @@ namespace RomM.Tests
             }
         }
 
-        // A card left in an older core folder is still read for upload, but a download has to land
-        // where the current configuration says the core reads it; writing the old location would
-        // leave the running core starting without the save that was just downloaded.
+        // Once the current location exists it is the truth; an older folder must not shadow it.
+        [Fact]
+        public void Keeps_the_configured_card_when_it_already_exists()
+        {
+            var configured = Path_("Game.ps2");
+            var existing = Path.Combine(_dir, "other-folder", "Game.ps2");
+            Directory.CreateDirectory(Path.GetDirectoryName(existing));
+            File.WriteAllBytes(configured, Encoding.ASCII.GetBytes("current"));
+            File.WriteAllBytes(existing, Encoding.ASCII.GetBytes("old"));
+
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", configured, existing);
+
+            Assert.Equal(Encoding.ASCII.GetBytes("current"), File.ReadAllBytes(configured));
+            Assert.Equal(Pcsx2MemoryCard.Md5HexWithTrailer(configured), target.ContentHash());
+        }
+
+        // A card left in an older core folder is copied into the current location first, and a
+        // download then replaces it there. Writing the old location would leave the running core
+        // starting without the save that was just downloaded.
         [Fact]
         public void Writes_a_download_to_the_configured_path_even_when_an_older_card_exists()
         {

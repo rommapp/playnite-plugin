@@ -82,6 +82,33 @@ namespace RomM.Tests
             Assert.Equal("disabled", RetroArchSaveHandler.ReadPcsx2Option(baseDir, "pcsx2_shared_memory_cards"));
         }
 
+        // RetroArch loads a game-specific .opt instead of the core/global options, so the guard has
+        // to follow the value the core will actually use for this game.
+        [Fact]
+        public void Reads_the_game_specific_option_over_the_core_option()
+        {
+            var baseDir = CreateInstall("disabled");
+            File.WriteAllText(Path.Combine(baseDir, "config", "ParaLLEl PS2", "Game.opt"),
+                "pcsx2_shared_memory_cards = \"enabled\"\n");
+
+            var request = Request(baseDir);
+
+            Assert.Null(new RetroArchSaveHandler().ResolveTarget(request));
+            Assert.Contains("Shared Memory Cards", request.FailureReason);
+        }
+
+        [Fact]
+        public void Lets_a_game_specific_option_override_a_shared_card_core_option()
+        {
+            var baseDir = CreateInstall("enabled");
+            File.WriteAllText(Path.Combine(baseDir, "config", "ParaLLEl PS2", "Game.opt"),
+                "pcsx2_shared_memory_cards = \"disabled\"\n");
+
+            var target = new RetroArchSaveHandler().ResolveTarget(Request(baseDir));
+
+            Assert.NotNull(target);
+        }
+
         // Shared cards send the game to system\pcsx2\memcards, so a per-game card the plugin writes
         // would never be read. Sync has to say so instead of silently copying the wrong file.
         [Fact]
@@ -219,6 +246,11 @@ namespace RomM.Tests
 
             Assert.True(target.Exists);
             Assert.Equal("Game.ps2", target.FileName);
+
+            // The fallback card has to be visible in the current core folder before negotiate,
+            // because a no-op or an upload never writes it there later.
+            Assert.Equal(Encoding.ASCII.GetBytes("abc"),
+                File.ReadAllBytes(Path.Combine(baseDir, "saves", "ParaLLEl PS2", "Game.ps2")));
         }
 
         // The core options now name "ParaLLEl PS2", but a card may be left in the older "LRPS2"
@@ -242,6 +274,54 @@ namespace RomM.Tests
             Assert.Equal(Encoding.ASCII.GetBytes("new"),
                 File.ReadAllBytes(Path.Combine(baseDir, "saves", "ParaLLEl PS2", "Game.ps2")));
             Assert.Equal(Encoding.ASCII.GetBytes("old"), File.ReadAllBytes(oldCard));
+        }
+
+        // An old build's options file can be the most recently touched one. The launched core's
+        // .info file names the folder it actually uses, so the shared-card guard and the download
+        // must follow that folder instead of modification time.
+        [Fact]
+        public void Follows_the_launched_core_instead_of_the_newest_options_file()
+        {
+            var baseDir = CreateInstall("disabled");
+
+            var oldFolder = Path.Combine(baseDir, "config", "LRPS2");
+            Directory.CreateDirectory(oldFolder);
+            var oldOptions = Path.Combine(oldFolder, "LRPS2.opt");
+            File.WriteAllText(oldOptions, "pcsx2_shared_memory_cards = \"enabled\"\n");
+            File.SetLastWriteTimeUtc(oldOptions, DateTime.UtcNow.AddHours(1));
+
+            var infoFolder = Path.Combine(baseDir, "info");
+            Directory.CreateDirectory(infoFolder);
+            File.WriteAllText(Path.Combine(infoFolder, "pcsx2_libretro.info"),
+                "display_name = \"Sony - PlayStation 2\"\ncorename = \"ParaLLEl PS2\"\n");
+
+            var target = new RetroArchSaveHandler().ResolveTarget(Request(baseDir));
+
+            Assert.NotNull(target);
+            target.ApplyDownload(Pcsx2MemoryCard.AppendTrailer(Encoding.ASCII.GetBytes("abc")), null);
+
+            Assert.True(File.Exists(Path.Combine(baseDir, "saves", "ParaLLEl PS2", "Game.ps2")));
+            Assert.False(File.Exists(Path.Combine(baseDir, "saves", "LRPS2", "Game.ps2")));
+        }
+
+        // With options for more than one PS2 build and nothing tying either to the launched core,
+        // writing into either folder can leave the running core without the save. Refuse with an
+        // explanation instead of following the newest file.
+        [Fact]
+        public void Refuses_to_guess_between_several_pcsx2_core_folders()
+        {
+            var baseDir = CreateInstall("disabled");
+
+            var oldFolder = Path.Combine(baseDir, "config", "LRPS2");
+            Directory.CreateDirectory(oldFolder);
+            var oldOptions = Path.Combine(oldFolder, "LRPS2.opt");
+            File.WriteAllText(oldOptions, "pcsx2_shared_memory_cards = \"disabled\"\n");
+            File.SetLastWriteTimeUtc(oldOptions, DateTime.UtcNow.AddHours(1));
+
+            var request = Request(baseDir);
+
+            Assert.Null(new RetroArchSaveHandler().ResolveTarget(request));
+            Assert.Contains("more than one PS2 core", request.FailureReason);
         }
 
         private SaveTargetRequest Request(string baseDir)
