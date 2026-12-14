@@ -143,7 +143,30 @@ namespace RomM.Tests
         }
 
         [Fact]
-        public void Reads_and_writes_the_card_it_found_rather_than_the_configured_path()
+        public void Reads_the_card_it_found_rather_than_the_configured_path()
+        {
+            var configured = Path_("Game.ps2");
+            var existing = Path.Combine(_dir, "other-folder", "Game.ps2");
+            Directory.CreateDirectory(Path.GetDirectoryName(existing));
+            File.WriteAllBytes(existing, Encoding.ASCII.GetBytes("old"));
+
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", configured, existing);
+
+            Assert.True(target.Exists);
+            Assert.Equal(Pcsx2MemoryCard.Md5HexWithTrailer(existing), target.ContentHash());
+
+            using (var prepared = target.PrepareUpload())
+            {
+                Assert.Equal(Encoding.ASCII.GetBytes("old"),
+                    Pcsx2MemoryCard.StripTrailer(File.ReadAllBytes(prepared.FilePath)));
+            }
+        }
+
+        // A card left in an older core folder is still read for upload, but a download has to land
+        // where the current configuration says the core reads it; writing the old location would
+        // leave the running core starting without the save that was just downloaded.
+        [Fact]
+        public void Writes_a_download_to_the_configured_path_even_when_an_older_card_exists()
         {
             var configured = Path_("Game.ps2");
             var existing = Path.Combine(_dir, "other-folder", "Game.ps2");
@@ -153,8 +176,11 @@ namespace RomM.Tests
             var target = new Pcsx2MemoryCardSaveTarget("retroarch", configured, existing);
             target.ApplyDownload(Encoding.ASCII.GetBytes("new"), null);
 
-            Assert.Equal(Encoding.ASCII.GetBytes("new"), File.ReadAllBytes(existing));
-            Assert.False(File.Exists(configured));
+            Assert.Equal(Encoding.ASCII.GetBytes("new"), File.ReadAllBytes(configured));
+            Assert.Equal(Encoding.ASCII.GetBytes("old"), File.ReadAllBytes(existing));
+
+            // From now on the downloaded card is what negotiate sees, not the stale old one.
+            Assert.Equal(Pcsx2MemoryCard.Md5HexWithTrailer(configured), target.ContentHash());
         }
     }
 }

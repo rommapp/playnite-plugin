@@ -15,36 +15,43 @@ namespace RomM.Saves
     /// </summary>
     internal sealed class Pcsx2MemoryCardSaveTarget : SaveTarget
     {
-        private readonly string _path;
+        private readonly string _writePath;
+        private string _readPath;
 
-        /// <param name="writePath">Where a downloaded card is written when none exists locally.</param>
+        /// <param name="writePath">
+        /// The card the current configuration points at. A download always lands here, even when
+        /// the card it replaces was found in an older core folder -- otherwise the running core
+        /// would keep starting without the save that was just downloaded.
+        /// </param>
         /// <param name="existingPath">
-        /// The card the emulator is actually using, when one was found. Everything -- hashing,
-        /// upload, download -- goes to this in preference to <paramref name="writePath"/>.
+        /// The card the emulator is actually using, when one was found. Hashing and upload read it
+        /// in preference to <paramref name="writePath"/>, so progress kept in an older folder is
+        /// still negotiated; after a download the two collapse to <paramref name="writePath"/>.
         /// </param>
         public Pcsx2MemoryCardSaveTarget(string emulatorTag, string writePath, string existingPath)
         {
             EmulatorTag = emulatorTag;
-            _path = existingPath ?? writePath;
+            _writePath = writePath;
+            _readPath = existingPath ?? writePath;
         }
 
         public override string EmulatorTag { get; }
 
         public override string Slot => "autosave";
 
-        public override bool Exists => File.Exists(_path);
+        public override bool Exists => File.Exists(_readPath);
 
-        public override string FileName => Path.GetFileName(_path);
+        public override string FileName => Path.GetFileName(_readPath);
 
-        public override DateTime UpdatedAtUtc => new FileInfo(_path).LastWriteTimeUtc;
+        public override DateTime UpdatedAtUtc => new FileInfo(_readPath).LastWriteTimeUtc;
 
-        public override long SizeBytes => Pcsx2MemoryCard.GetCardLength(_path) + Pcsx2MemoryCard.TrailerLength;
+        public override long SizeBytes => Pcsx2MemoryCard.GetCardLength(_readPath) + Pcsx2MemoryCard.TrailerLength;
 
-        public override string ContentHash() => Pcsx2MemoryCard.Md5HexWithTrailer(_path);
+        public override string ContentHash() => Pcsx2MemoryCard.Md5HexWithTrailer(_readPath);
 
         public override PreparedUpload PrepareUpload()
         {
-            var bytes = Pcsx2MemoryCard.AppendTrailer(File.ReadAllBytes(_path));
+            var bytes = Pcsx2MemoryCard.AppendTrailer(File.ReadAllBytes(_readPath));
             var temporaryPath = Path.Combine(
                 Path.GetTempPath(),
                 "romm-pcsx2-" + Guid.NewGuid().ToString("N") + Pcsx2MemoryCard.SaveExtension);
@@ -60,14 +67,18 @@ namespace RomM.Saves
             // memory card format, and leaving it in place would corrupt the image.
             var card = Pcsx2MemoryCard.StripTrailer(payload);
 
-            var directory = Path.GetDirectoryName(_path);
+            var directory = Path.GetDirectoryName(_writePath);
             if (!string.IsNullOrEmpty(directory))
                 Directory.CreateDirectory(directory);
 
-            File.WriteAllBytes(_path, card);
+            File.WriteAllBytes(_writePath, card);
 
             if (serverUpdatedAtUtc.HasValue)
-                File.SetLastWriteTimeUtc(_path, serverUpdatedAtUtc.Value.ToUniversalTime());
+                File.SetLastWriteTimeUtc(_writePath, serverUpdatedAtUtc.Value.ToUniversalTime());
+
+            // The downloaded card is the local truth from now on; the older card that was read
+            // before must not shadow it on the next negotiate.
+            _readPath = _writePath;
         }
     }
 }

@@ -96,6 +96,61 @@ namespace RomM.Tests
             Assert.Contains("Shared Memory Cards", request.FailureReason);
         }
 
+        // An installed RetroArch keeps retroarch.cfg and config\<core>\<core>.opt under
+        // %AppData%\RetroArch, not in the install directory. The options lookup has to follow the
+        // config, or it finds nothing, assumes per-game cards, and syncs into a card the core --
+        // still on shared cards -- never reads.
+        [Fact]
+        public void Reads_shared_card_options_beside_a_config_outside_the_install_directory()
+        {
+            var baseDir = Path_("retroarch");
+            Directory.CreateDirectory(Path.Combine(baseDir, "saves", "ParaLLEl PS2"));
+
+            var configDir = Path_("appdata", "RetroArch");
+            var optionsFolder = Path.Combine(configDir, "config", "ParaLLEl PS2");
+            Directory.CreateDirectory(optionsFolder);
+            File.WriteAllText(Path.Combine(optionsFolder, "ParaLLEl PS2.opt"),
+                "pcsx2_shared_memory_cards = \"enabled\"\n");
+
+            var cfgPath = Path.Combine(configDir, "retroarch.cfg");
+            File.WriteAllText(cfgPath,
+                "savefile_directory = \":\\saves\"\nsort_savefiles_enable = \"true\"\n");
+
+            var request = Request(baseDir);
+
+            var target = new RetroArchSaveHandler().ResolveTarget(request, cfgPath);
+
+            Assert.Null(target);
+            Assert.Contains("Shared Memory Cards", request.FailureReason);
+        }
+
+        // The core folder name also comes from the options file. With the config under %AppData%,
+        // a first download must still predict "ParaLLEl PS2" instead of failing because the
+        // install directory has no options and no saves folder to search.
+        [Fact]
+        public void Creates_the_core_folder_from_options_beside_a_config_outside_the_install_directory()
+        {
+            var baseDir = Path_("retroarch");
+            Directory.CreateDirectory(baseDir);
+
+            var configDir = Path_("appdata", "RetroArch");
+            var optionsFolder = Path.Combine(configDir, "config", "ParaLLEl PS2");
+            Directory.CreateDirectory(optionsFolder);
+            File.WriteAllText(Path.Combine(optionsFolder, "ParaLLEl PS2.opt"),
+                "pcsx2_shared_memory_cards = \"disabled\"\n");
+
+            var cfgPath = Path.Combine(configDir, "retroarch.cfg");
+            File.WriteAllText(cfgPath,
+                "savefile_directory = \":\\saves\"\nsort_savefiles_enable = \"true\"\n");
+
+            var target = new RetroArchSaveHandler().ResolveTarget(Request(baseDir), cfgPath);
+
+            Assert.NotNull(target);
+            target.ApplyDownload(Pcsx2MemoryCard.AppendTrailer(Encoding.ASCII.GetBytes("abc")), null);
+
+            Assert.True(File.Exists(Path.Combine(baseDir, "saves", "ParaLLEl PS2", "Game.ps2")));
+        }
+
         [Fact]
         public void Resolves_the_card_under_the_core_folder_and_strips_the_trailer_on_download()
         {
@@ -164,6 +219,29 @@ namespace RomM.Tests
 
             Assert.True(target.Exists);
             Assert.Equal("Game.ps2", target.FileName);
+        }
+
+        // The core options now name "ParaLLEl PS2", but a card may be left in the older "LRPS2"
+        // folder. Reading it keeps the old progress visible for upload; a download, however, has
+        // to land in the current folder or the running core would still start without the save.
+        [Fact]
+        public void Downloads_into_the_current_core_folder_even_when_an_older_card_exists()
+        {
+            var baseDir = CreateInstall("disabled");
+            var oldFolder = Path.Combine(baseDir, "saves", "LRPS2");
+            Directory.CreateDirectory(oldFolder);
+            var oldCard = Path.Combine(oldFolder, "Game.ps2");
+            File.WriteAllBytes(oldCard, Encoding.ASCII.GetBytes("old"));
+
+            var target = new RetroArchSaveHandler().ResolveTarget(Request(baseDir));
+
+            Assert.True(target.Exists);
+
+            target.ApplyDownload(Pcsx2MemoryCard.AppendTrailer(Encoding.ASCII.GetBytes("new")), null);
+
+            Assert.Equal(Encoding.ASCII.GetBytes("new"),
+                File.ReadAllBytes(Path.Combine(baseDir, "saves", "ParaLLEl PS2", "Game.ps2")));
+            Assert.Equal(Encoding.ASCII.GetBytes("old"), File.ReadAllBytes(oldCard));
         }
 
         private SaveTargetRequest Request(string baseDir)

@@ -37,6 +37,16 @@ namespace RomM.Saves.Handlers
 
         public SaveTarget ResolveTarget(SaveTargetRequest request)
         {
+            return ResolveTarget(request, request == null ? null : FindConfig(request.EmulatorInstallDir));
+        }
+
+        /// <summary>
+        /// Resolves the save against an already-located retroarch.cfg. The public entry point
+        /// discovers the file; this overload exists so the layout where RetroArch keeps its config
+        /// under %AppData%\RetroArch can be exercised without touching the real profile.
+        /// </summary>
+        internal SaveTarget ResolveTarget(SaveTargetRequest request, string cfgPath)
+        {
             try
             {
                 if (string.IsNullOrEmpty(request.ContentPath))
@@ -48,15 +58,22 @@ namespace RomM.Saves.Handlers
                 // would point at a folder that does not exist.
                 var baseDir = request.EmulatorInstallDir;
 
-                var cfgPath = FindConfig(baseDir);
                 var cfg = cfgPath != null
                     ? RetroArchConfig.Parse(File.ReadAllText(cfgPath))
                     : new Dictionary<string, string>();
 
+                // Core options live beside retroarch.cfg: in the install directory on a portable
+                // build, under %AppData%\RetroArch on an installed one. Reading them from the
+                // install directory alone misses the shared-card guard in the latter layout, and
+                // sync would write a per-game card the core never reads.
+                var configRoot = cfgPath != null ? Path.GetDirectoryName(cfgPath) : null;
+                if (string.IsNullOrEmpty(configRoot))
+                    configRoot = baseDir;
+
                 // LRPS2 keeps PS2 saves in its own per-game memory card rather than RetroArch's
                 // .srm, and Argosy's trailer makes the file format differ from a plain SRAM dump.
                 if (IsPcsx2Core(ResolveCoreName(request.Profile)))
-                    return ResolvePcsx2Target(request, cfg, baseDir);
+                    return ResolvePcsx2Target(request, cfg, baseDir, configRoot);
 
                 var saveRoot = RetroArchConfig.ResolveSaveBaseDirectory(cfg, request.ContentPath, baseDir);
 
@@ -98,9 +115,12 @@ namespace RomM.Saves.Handlers
         private SaveTarget ResolvePcsx2Target(
             SaveTargetRequest request,
             IDictionary<string, string> cfg,
-            string baseDir)
+            string baseDir,
+            string configRoot)
         {
-            var sharedCards = ReadPcsx2Option(baseDir, "pcsx2_shared_memory_cards");
+            // The option files follow retroarch.cfg, which is not always in the install directory:
+            // an installed RetroArch keeps both under %AppData%\RetroArch.
+            var sharedCards = ReadPcsx2Option(configRoot, "pcsx2_shared_memory_cards");
             if (string.Equals(sharedCards, "enabled", StringComparison.OrdinalIgnoreCase))
             {
                 request.FailureReason =
@@ -122,7 +142,7 @@ namespace RomM.Saves.Handlers
             string coreFolder = null;
             if (RetroArchConfig.SortsSaveFilesByCore(cfg))
             {
-                coreFolder = ResolvePcsx2CoreFolder(baseDir, saveRoot);
+                coreFolder = ResolvePcsx2CoreFolder(configRoot, saveRoot);
                 if (coreFolder == null)
                 {
                     request.FailureReason =
@@ -141,7 +161,9 @@ namespace RomM.Saves.Handlers
 
             // The configured path is where the core *would* write. When nothing is there, the card
             // may still exist under a folder we did not predict (a different core build names its
-            // folder differently), so search by ROM name before assuming there is none.
+            // folder differently), so search by ROM name before assuming there is none. The found
+            // card is only the read source: the target still writes downloads to the configured
+            // path, so they land in the folder the current configuration says the core reads.
             var existing = File.Exists(expectedPath)
                 ? expectedPath
                 : FindExistingSave(saveRoot, Path.GetFileNameWithoutExtension(request.ContentPath),
@@ -159,7 +181,7 @@ namespace RomM.Saves.Handlers
         /// library name, and the PCSX2 core's options are recognisable by their <c>pcsx2_</c> keys.
         /// A profile name ("PCSX2") or the .info file's "LRPS2" would both name the wrong folder.
         /// </summary>
-        internal static string ResolvePcsx2CoreFolder(string baseDir, string saveRoot)
+        internal static string ResolvePcsx2CoreFolder(string configRoot, string saveRoot)
         {
             if (string.IsNullOrEmpty(saveRoot))
                 return null;
@@ -167,7 +189,7 @@ namespace RomM.Saves.Handlers
             // The core options file names the folder even before the first game has been launched,
             // which matters for the first download: the folder may not exist yet, but RetroArch
             // will look for it under the name its own options file records.
-            var fromConfig = ConfiguredPcsx2CoreFolder(baseDir);
+            var fromConfig = ConfiguredPcsx2CoreFolder(configRoot);
 
             List<string> folders = new List<string>();
             if (Directory.Exists(saveRoot))
@@ -218,9 +240,9 @@ namespace RomM.Saves.Handlers
             return Pcsx2CoreNames.Any(n => string.Equals(n, normalized, StringComparison.Ordinal));
         }
 
-        private static string ConfiguredPcsx2CoreFolder(string baseDir)
+        private static string ConfiguredPcsx2CoreFolder(string configRoot)
         {
-            var optionFile = FindPcsx2CoreOptionFile(baseDir);
+            var optionFile = FindPcsx2CoreOptionFile(configRoot);
             if (optionFile == null)
                 return null;
 
@@ -234,9 +256,9 @@ namespace RomM.Saves.Handlers
         /// fresh install has no options file yet, and blocking on a guess would break the very
         /// first sync.
         /// </summary>
-        internal static string ReadPcsx2Option(string baseDir, string key)
+        internal static string ReadPcsx2Option(string configRoot, string key)
         {
-            var optionFile = FindPcsx2CoreOptionFile(baseDir);
+            var optionFile = FindPcsx2CoreOptionFile(configRoot);
             if (optionFile != null)
             {
                 var options = RetroArchConfig.Parse(File.ReadAllText(optionFile));
@@ -244,9 +266,9 @@ namespace RomM.Saves.Handlers
                     return value;
             }
 
-            if (!string.IsNullOrEmpty(baseDir))
+            if (!string.IsNullOrEmpty(configRoot))
             {
-                var globalPath = Path.Combine(baseDir, "retroarch-core-options.cfg");
+                var globalPath = Path.Combine(configRoot, "retroarch-core-options.cfg");
                 if (File.Exists(globalPath))
                 {
                     var global = RetroArchConfig.Parse(File.ReadAllText(globalPath));
@@ -258,20 +280,20 @@ namespace RomM.Saves.Handlers
             return null;
         }
 
-        private static string FindPcsx2CoreOptionFile(string baseDir)
+        private static string FindPcsx2CoreOptionFile(string configRoot)
         {
-            if (string.IsNullOrEmpty(baseDir))
+            if (string.IsNullOrEmpty(configRoot))
                 return null;
 
-            var configRoot = Path.Combine(baseDir, "config");
-            if (!Directory.Exists(configRoot))
+            var optionsRoot = Path.Combine(configRoot, "config");
+            if (!Directory.Exists(optionsRoot))
                 return null;
 
             var matches = new List<string>();
 
             try
             {
-                foreach (var folder in Directory.EnumerateDirectories(configRoot))
+                foreach (var folder in Directory.EnumerateDirectories(optionsRoot))
                 {
                     foreach (var file in Directory.EnumerateFiles(folder, "*.opt", SearchOption.TopDirectoryOnly))
                     {
