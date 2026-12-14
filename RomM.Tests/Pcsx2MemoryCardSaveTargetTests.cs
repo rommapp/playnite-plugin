@@ -1,0 +1,160 @@
+using System;
+using System.IO;
+using System.Text;
+using RomM.Saves;
+using Xunit;
+
+namespace RomM.Tests
+{
+    public class Pcsx2MemoryCardSaveTargetTests : IDisposable
+    {
+        private readonly string _dir;
+
+        public Pcsx2MemoryCardSaveTargetTests()
+        {
+            _dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+            Directory.CreateDirectory(_dir);
+        }
+
+        public void Dispose()
+        {
+            try { Directory.Delete(_dir, true); } catch { }
+        }
+
+        private string Path_(string name) => Path.Combine(_dir, name);
+
+        [Fact]
+        public void Reports_absent_when_the_card_has_not_been_created_yet()
+        {
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", Path_("Game.ps2"), null);
+
+            Assert.False(target.Exists);
+        }
+
+        [Fact]
+        public void Keeps_the_slot_and_name_argosy_uses()
+        {
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", Path_("Game.ps2"), null);
+
+            Assert.Equal("autosave", target.Slot);
+            Assert.Equal("Game.ps2", target.FileName);
+            Assert.Equal("retroarch", target.EmulatorTag);
+        }
+
+        // The server stores card + trailer, so negotiate has to see that size or it compares our
+        // state against a file that is 28 bytes longer and concludes the save changed.
+        [Fact]
+        public void Reports_the_server_size_including_the_trailer()
+        {
+            var path = Path_("Game.ps2");
+            File.WriteAllBytes(path, Encoding.ASCII.GetBytes("abc"));
+
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", path, null);
+
+            Assert.Equal(3 + 28, target.SizeBytes);
+        }
+
+        [Fact]
+        public void Hashes_the_bytes_it_uploads()
+        {
+            var path = Path_("Game.ps2");
+            File.WriteAllBytes(path, Encoding.ASCII.GetBytes("abc"));
+
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", path, null);
+
+            using (var prepared = target.PrepareUpload())
+            {
+                Assert.Equal(SaveFileHash.Md5HexFile(prepared.FilePath), target.ContentHash());
+                Assert.Equal(3 + 28, new FileInfo(prepared.FilePath).Length);
+            }
+        }
+
+        // LRPS2 reads the bare card. The marker only exists so Argosy and RomM agree on the hash.
+        [Fact]
+        public void Uploads_a_temporary_marked_copy_and_leaves_the_card_bare()
+        {
+            var path = Path_("Game.ps2");
+            var card = Encoding.ASCII.GetBytes("abc");
+            File.WriteAllBytes(path, card);
+
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", path, null);
+
+            string preparedPath;
+            using (var prepared = target.PrepareUpload())
+            {
+                Assert.True(prepared.IsTemporary);
+                preparedPath = prepared.FilePath;
+                Assert.True(Pcsx2MemoryCard.HasTrailer(File.ReadAllBytes(preparedPath)));
+                Assert.Equal("Game.ps2", prepared.FileName);
+            }
+
+            Assert.False(File.Exists(preparedPath));
+            Assert.Equal(card, File.ReadAllBytes(path));
+        }
+
+        [Fact]
+        public void Strips_the_trailer_when_downloading()
+        {
+            var path = Path_("Game.ps2");
+            var card = Encoding.ASCII.GetBytes("a memory card");
+            var payload = Pcsx2MemoryCard.AppendTrailer(card);
+
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", path, null);
+            target.ApplyDownload(payload, null);
+
+            Assert.Equal(card, File.ReadAllBytes(path));
+        }
+
+        [Fact]
+        public void Writes_a_download_without_a_trailer_as_is()
+        {
+            var path = Path_("Game.ps2");
+            var card = Encoding.ASCII.GetBytes("a memory card");
+
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", path, null);
+            target.ApplyDownload(card, null);
+
+            Assert.Equal(card, File.ReadAllBytes(path));
+        }
+
+        // Begins the card's directory too: a first download happens before the game has ever run,
+        // and RetroArch's per-core folder may not exist yet.
+        [Fact]
+        public void Creates_the_core_folder_for_a_first_download()
+        {
+            var path = Path.Combine(_dir, "saves", "ParaLLEl PS2", "Game.ps2");
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", path, null);
+
+            target.ApplyDownload(Pcsx2MemoryCard.AppendTrailer(Encoding.ASCII.GetBytes("abc")), null);
+
+            Assert.True(File.Exists(path));
+        }
+
+        [Fact]
+        public void Stamps_the_downloaded_card_with_the_server_time()
+        {
+            var path = Path_("Game.ps2");
+            var serverTime = new DateTime(2026, 12, 12, 16, 39, 2, DateTimeKind.Utc);
+
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", path, null);
+            target.ApplyDownload(Encoding.ASCII.GetBytes("abc"), serverTime);
+
+            Assert.Equal(serverTime, target.UpdatedAtUtc);
+        }
+
+        [Fact]
+        public void Reads_and_writes_the_card_it_found_rather_than_the_configured_path()
+        {
+            var configured = Path_("Game.ps2");
+            var existing = Path.Combine(_dir, "other-folder", "Game.ps2");
+            Directory.CreateDirectory(Path.GetDirectoryName(existing));
+            File.WriteAllBytes(existing, Encoding.ASCII.GetBytes("old"));
+
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", configured, existing);
+            target.ApplyDownload(Encoding.ASCII.GetBytes("new"), null);
+
+            Assert.Equal(Encoding.ASCII.GetBytes("new"), File.ReadAllBytes(existing));
+            Assert.False(File.Exists(configured));
+        }
+    }
+}

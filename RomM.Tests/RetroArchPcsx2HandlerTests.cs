@@ -1,0 +1,201 @@
+using System;
+using System.IO;
+using System.Text;
+using Playnite.SDK.Models;
+using RomM.Saves;
+using RomM.Saves.Handlers;
+using Xunit;
+
+namespace RomM.Tests
+{
+    public class RetroArchPcsx2HandlerTests : IDisposable
+    {
+        private readonly string _dir;
+
+        public RetroArchPcsx2HandlerTests()
+        {
+            _dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+            Directory.CreateDirectory(_dir);
+        }
+
+        public void Dispose()
+        {
+            try { Directory.Delete(_dir, true); } catch { }
+        }
+
+        private string Path_(params string[] parts)
+        {
+            var path = _dir;
+            foreach (var part in parts)
+                path = Path.Combine(path, part);
+            return path;
+        }
+
+        // PCSX2 reaches the handler through three different spellings: Playnite's built-in profile
+        // ("PCSX2"), the .info file's core name ("LRPS2") and the core's runtime library name
+        // ("ParaLLEl PS2") that RetroArch uses for its save folder.
+        [Theory]
+        [InlineData("PCSX2", true)]
+        [InlineData("pcsx2", true)]
+        [InlineData("LRPS2", true)]
+        [InlineData("ParaLLEl PS2", true)]
+        [InlineData("parallel-ps2", true)]
+        [InlineData("mGBA", false)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        public void Recognises_the_pcsx2_core_spellings(string coreName, bool expected)
+        {
+            Assert.Equal(expected, RetroArchSaveHandler.IsPcsx2Core(coreName));
+        }
+
+        // The folder RetroArch writes to is named after the core's runtime library name, not after
+        // the Playnite profile. A decoy "pcsx2" folder (what the old .srm path created) must not
+        // win over the folder the core options prove the core is using.
+        [Fact]
+        public void Prefers_the_folder_retroarchs_core_options_name()
+        {
+            var baseDir = CreateInstall("disabled");
+            var saveRoot = Path.Combine(baseDir, "saves");
+            Directory.CreateDirectory(Path.Combine(saveRoot, "pcsx2"));
+            File.WriteAllBytes(Path.Combine(saveRoot, "pcsx2", "Game.ps2"), new byte[1]);
+
+            Assert.Equal("ParaLLEl PS2", RetroArchSaveHandler.ResolvePcsx2CoreFolder(baseDir, saveRoot));
+        }
+
+        [Fact]
+        public void Falls_back_to_an_existing_pcsx2_spelling_without_core_options()
+        {
+            var baseDir = Path_("retroarch");
+            Directory.CreateDirectory(Path.Combine(baseDir, "saves", "LRPS2"));
+
+            Assert.Equal("LRPS2",
+                RetroArchSaveHandler.ResolvePcsx2CoreFolder(baseDir, Path.Combine(baseDir, "saves")));
+        }
+
+        [Fact]
+        public void Reads_the_per_core_option_over_the_global_one()
+        {
+            var baseDir = CreateInstall("disabled");
+            File.WriteAllText(Path.Combine(baseDir, "retroarch-core-options.cfg"),
+                "pcsx2_shared_memory_cards = \"enabled\"\n");
+
+            Assert.Equal("disabled", RetroArchSaveHandler.ReadPcsx2Option(baseDir, "pcsx2_shared_memory_cards"));
+        }
+
+        // Shared cards send the game to system\pcsx2\memcards, so a per-game card the plugin writes
+        // would never be read. Sync has to say so instead of silently copying the wrong file.
+        [Fact]
+        public void Refuses_to_sync_while_shared_memory_cards_are_enabled()
+        {
+            var baseDir = CreateInstall("enabled");
+            var request = Request(baseDir);
+
+            var target = new RetroArchSaveHandler().ResolveTarget(request);
+
+            Assert.Null(target);
+            Assert.Contains("Shared Memory Cards", request.FailureReason);
+        }
+
+        [Fact]
+        public void Resolves_the_card_under_the_core_folder_and_strips_the_trailer_on_download()
+        {
+            var baseDir = CreateInstall("disabled");
+            var target = new RetroArchSaveHandler().ResolveTarget(Request(baseDir));
+
+            Assert.IsType<Pcsx2MemoryCardSaveTarget>(target);
+            Assert.Equal("Game.ps2", target.FileName);
+
+            var card = Encoding.ASCII.GetBytes("a memory card");
+            target.ApplyDownload(Pcsx2MemoryCard.AppendTrailer(card), null);
+
+            var cardPath = Path.Combine(baseDir, "saves", "ParaLLEl PS2", "Game.ps2");
+            Assert.Equal(card, File.ReadAllBytes(cardPath));
+        }
+
+        // A download before the core has ever run has nowhere to go: the save root may exist but
+        // no PCSX2 folder does, and guessing the profile name would recreate the folder RA ignores.
+        [Fact]
+        public void Explains_that_the_core_has_not_created_its_folder_yet()
+        {
+            var baseDir = Path_("retroarch");
+            Directory.CreateDirectory(baseDir);
+            File.WriteAllText(Path.Combine(baseDir, "retroarch.cfg"),
+                "savefile_directory = \":\\saves\"\nsort_savefiles_enable = \"true\"\n");
+
+            var request = Request(baseDir);
+
+            Assert.Null(new RetroArchSaveHandler().ResolveTarget(request));
+            Assert.Contains("has not created", request.FailureReason);
+        }
+
+        // The first download can come before the game has ever run, so the saves tree may not exist
+        // yet. The core options file already names the folder RetroArch will use, so the download
+        // can create it instead of failing for lack of a directory.
+        [Fact]
+        public void Creates_the_core_folder_from_the_core_options_on_a_first_download()
+        {
+            var baseDir = Path_("retroarch");
+            Directory.CreateDirectory(baseDir);
+            File.WriteAllText(Path.Combine(baseDir, "retroarch.cfg"),
+                "savefile_directory = \":\\saves\"\nsort_savefiles_enable = \"true\"\n");
+
+            var optionsFolder = Path.Combine(baseDir, "config", "ParaLLEl PS2");
+            Directory.CreateDirectory(optionsFolder);
+            File.WriteAllText(Path.Combine(optionsFolder, "ParaLLEl PS2.opt"),
+                "pcsx2_shared_memory_cards = \"disabled\"\n");
+
+            var target = new RetroArchSaveHandler().ResolveTarget(Request(baseDir));
+
+            Assert.NotNull(target);
+            target.ApplyDownload(Pcsx2MemoryCard.AppendTrailer(Encoding.ASCII.GetBytes("abc")), null);
+
+            Assert.True(File.Exists(Path.Combine(baseDir, "saves", "ParaLLEl PS2", "Game.ps2")));
+        }
+
+        [Fact]
+        public void Uses_an_existing_card_even_when_the_predicted_path_is_empty()
+        {
+            var baseDir = CreateInstall("disabled");
+            var otherCoreFolder = Path.Combine(baseDir, "saves", "LRPS2");
+            Directory.CreateDirectory(otherCoreFolder);
+            File.WriteAllBytes(Path.Combine(otherCoreFolder, "Game.ps2"), Encoding.ASCII.GetBytes("abc"));
+
+            var target = new RetroArchSaveHandler().ResolveTarget(Request(baseDir));
+
+            Assert.True(target.Exists);
+            Assert.Equal("Game.ps2", target.FileName);
+        }
+
+        private SaveTargetRequest Request(string baseDir)
+        {
+            return new SaveTargetRequest
+            {
+                EmulatorInstallDir = baseDir,
+                Profile = new BuiltInEmulatorProfile { Name = "PCSX2" },
+                ContentPath = Path.Combine(baseDir, "roms", "Game", "Game.iso"),
+            };
+        }
+
+        /// <summary>
+        /// A RetroArch install whose saves are sorted by core and whose PCSX2 core options name the
+        /// folder the core actually writes to.
+        /// </summary>
+        private string CreateInstall(string sharedMemoryCards)
+        {
+            var baseDir = Path_("retroarch");
+            Directory.CreateDirectory(baseDir);
+
+            File.WriteAllText(Path.Combine(baseDir, "retroarch.cfg"),
+                "savefile_directory = \":\\saves\"\nsort_savefiles_enable = \"true\"\n");
+
+            var optionsFolder = Path.Combine(baseDir, "config", "ParaLLEl PS2");
+            Directory.CreateDirectory(optionsFolder);
+            File.WriteAllText(Path.Combine(optionsFolder, "ParaLLEl PS2.opt"),
+                "pcsx2_shared_memory_cards = \"" + sharedMemoryCards + "\"\n");
+
+            Directory.CreateDirectory(Path.Combine(baseDir, "saves", "ParaLLEl PS2"));
+
+            return baseDir;
+        }
+    }
+}

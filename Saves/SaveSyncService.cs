@@ -474,18 +474,21 @@ namespace RomM.Saves
                             $"using {resolution.Emulator.Name} from its RomM platform mapping instead.");
             }
 
-            var target = resolution.Handler.ResolveTarget(new SaveTargetRequest
+            var request = new SaveTargetRequest
             {
                 Game = game,
                 EmulatorInstallDir = PlaynitePath.Resolve(_romM.Playnite, resolution.Emulator.InstallDir),
                 Profile = resolution.Profile,
                 ContentPath = _romM.Playnite.ExpandGameVariables(game, contentPath),
                 Logger = Logger,
-            });
+            };
+
+            var target = resolution.Handler.ResolveTarget(request);
 
             if (target == null)
             {
-                reason = $"Could not work out where {resolution.Emulator.Name} keeps this game's saves.";
+                reason = request.FailureReason
+                         ?? $"Could not work out where {resolution.Emulator.Name} keeps this game's saves.";
             }
 
             return target;

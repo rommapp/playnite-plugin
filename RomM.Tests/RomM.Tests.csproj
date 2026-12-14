@@ -58,6 +58,8 @@
     <Compile Include="..\Saves\SaveFileHash.cs" Link="Linked\Saves\SaveFileHash.cs" />
     <Compile Include="..\Saves\SaveTarget.cs" Link="Linked\Saves\SaveTarget.cs" />
     <Compile Include="..\Saves\FileSaveTarget.cs" Link="Linked\Saves\FileSaveTarget.cs" />
+    <Compile Include="..\Saves\Pcsx2MemoryCard.cs" Link="Linked\Saves\Pcsx2MemoryCard.cs" />
+    <Compile Include="..\Saves\Pcsx2MemoryCardSaveTarget.cs" Link="Linked\Saves\Pcsx2MemoryCardSaveTarget.cs" />
     <Compile Include="..\Saves\Handlers\ISaveHandler.cs" Link="Linked\Saves\Handlers\ISaveHandler.cs" />
     <Compile Include="..\Saves\Handlers\RetroArchConfig.cs" Link="Linked\Saves\Handlers\RetroArchConfig.cs" />
     <Compile Include="..\Saves\Handlers\RetroArchSaveHandler.cs" Link="Linked\Saves\Handlers\RetroArchSaveHandler.cs" />

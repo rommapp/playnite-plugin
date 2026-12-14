@@ -102,6 +102,24 @@ namespace RomM.Tests
                 RetroArchConfig.ResolveSaveFilePath(cfg, content, coreName: "mgba_libretro"));
         }
 
+        // LRPS2's per-game memory card is a .ps2 file rather than RetroArch's .srm, but it lives in
+        // the same per-core folder, so only the extension changes.
+        [Fact]
+        public void ResolveSaveFilePath_honours_a_core_specific_extension()
+        {
+            var content = Path.Combine("roms", "ps2", "Game", "Game.iso");
+            var saveDir = Path.Combine("data", "saves");
+            var cfg = new Dictionary<string, string>
+            {
+                ["savefile_directory"] = saveDir,
+                ["sort_savefiles_enable"] = "true",
+            };
+
+            var path = RetroArchConfig.ResolveSaveFilePath(cfg, content, "ParaLLEl PS2", saveExtension: ".ps2");
+
+            Assert.Equal(Path.Combine(saveDir, "ParaLLEl PS2", "Game.ps2"), path);
+        }
+
         [Fact]
         public void ResolveSaveFilePath_expands_leading_colon_base_token()
         {
