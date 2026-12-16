@@ -403,11 +403,19 @@ namespace RomM.Saves.Handlers
         internal static bool IsRetroArchHardcoreEnabled(
             IDictionary<string, string> cfg, string configRoot, string coreFolder, string gameName)
         {
-            var value = ReadRetroArchCfgOption(configRoot, coreFolder, gameName, "cheevos_hardcore_mode_enable");
-            if (value == null && cfg != null && cfg.TryGetValue("cheevos_hardcore_mode_enable", out var globalValue))
-                value = globalValue;
+            var hardcore = ReadRetroArchCfgOption(configRoot, coreFolder, gameName, "cheevos_hardcore_mode_enable");
+            if (hardcore == null && cfg != null && cfg.TryGetValue("cheevos_hardcore_mode_enable", out var globalHardcore))
+                hardcore = globalHardcore;
 
-            return string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+            if (!string.Equals(hardcore, "true", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            // Hardcore has no effect when achievements are disabled; don't mark a casual save as hardcore.
+            var cheevosEnabled = ReadRetroArchCfgOption(configRoot, coreFolder, gameName, "cheevos_enable");
+            if (cheevosEnabled == null && cfg != null && cfg.TryGetValue("cheevos_enable", out var globalCheevosEnabled))
+                cheevosEnabled = globalCheevosEnabled;
+
+            return string.Equals(cheevosEnabled, "true", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
