@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace RomM.Models.RomM.Save
 {
@@ -100,6 +103,92 @@ namespace RomM.Models.RomM.Save
 
         [JsonProperty("total_no_op")]
         public int TotalNoOp { get; set; }
+    }
+
+    /// <summary>
+    /// A save returned by GET /api/saves?rom_id=... . The sync recovery path uses this only when
+    /// a PS2 memory card is missing locally and negotiate has no download operation (for example,
+    /// because the device already confirmed an earlier download that was later deleted locally).
+    /// </summary>
+    public class RomMSaveRecord
+    {
+        [JsonProperty("id")]
+        public int Id { get; set; }
+
+        [JsonProperty("rom_id")]
+        public int RomId { get; set; }
+
+        [JsonProperty("file_name")]
+        public string FileName { get; set; }
+
+        [JsonProperty("file_extension")]
+        public string FileExtension { get; set; }
+
+        [JsonProperty("slot")]
+        public string Slot { get; set; }
+
+        [JsonProperty("emulator")]
+        public string Emulator { get; set; }
+
+        [JsonProperty("updated_at")]
+        public DateTime UpdatedAt { get; set; }
+
+        [JsonProperty("missing_from_fs")]
+        public bool MissingFromFileSystem { get; set; }
+    }
+
+    public class RomMSaveListResponse
+    {
+        [JsonProperty("value")]
+        public List<RomMSaveRecord> Value { get; set; } = new List<RomMSaveRecord>();
+    }
+
+    internal static class RomMSaveRecovery
+    {
+        /// <summary>Parses both RomM API response shapes: a raw array or an object containing value.</summary>
+        internal static List<RomMSaveRecord> ParseSaveList(string json, JsonSerializerSettings settings = null)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+                return new List<RomMSaveRecord>();
+
+            var token = JToken.Parse(json);
+            if (token.Type == JTokenType.Array)
+                return token.ToObject<List<RomMSaveRecord>>(JsonSerializer.Create(settings)) ?? new List<RomMSaveRecord>();
+
+            if (token.Type == JTokenType.Object)
+            {
+                var value = token["value"] ?? token["items"];
+                if (value is JArray)
+                    return value.ToObject<List<RomMSaveRecord>>(JsonSerializer.Create(settings)) ?? new List<RomMSaveRecord>();
+            }
+
+            return new List<RomMSaveRecord>();
+        }
+
+        /// <summary>
+        /// Selects the newest compatible Argosy/RetroArch PS2 autosave for a ROM. Other emulator
+        /// formats are deliberately excluded because they cannot be written as a raw .ps2 card.
+        /// </summary>
+        internal static RomMSaveRecord FindLatestPcsx2Save(IEnumerable<RomMSaveRecord> saves, int romId, string slot)
+        {
+            if (saves == null)
+                return null;
+
+            return saves
+                .Where(save => save != null &&
+                               save.RomId == romId &&
+                               !save.MissingFromFileSystem &&
+                               string.Equals(save.Slot, slot, StringComparison.OrdinalIgnoreCase) &&
+                               (string.Equals(save.Emulator, "retroarch", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(save.Emulator, "armsx2", StringComparison.OrdinalIgnoreCase)) &&
+                               string.Equals(
+                                   string.IsNullOrEmpty(save.FileExtension) ? Path.GetExtension(save.FileName) : "." + save.FileExtension.TrimStart('.'),
+                                   ".ps2",
+                                   StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(save => save.UpdatedAt)
+                .ThenByDescending(save => save.Id)
+                .FirstOrDefault();
+        }
     }
 
     /// <summary>Payload for POST /sync/sessions/{id}/complete. play_sessions is omitted (null).</summary>
