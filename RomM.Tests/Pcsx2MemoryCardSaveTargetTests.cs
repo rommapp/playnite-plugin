@@ -49,7 +49,7 @@ namespace RomM.Tests
             var path = Path_("Game.ps2");
             File.WriteAllBytes(path, Encoding.ASCII.GetBytes("abc"));
 
-            var target = new Pcsx2MemoryCardSaveTarget("retroarch", path, null);
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", path, null, markHardcore: true);
 
             Assert.Equal(3 + 28, target.SizeBytes);
         }
@@ -60,7 +60,7 @@ namespace RomM.Tests
             var path = Path_("Game.ps2");
             File.WriteAllBytes(path, Encoding.ASCII.GetBytes("abc"));
 
-            var target = new Pcsx2MemoryCardSaveTarget("retroarch", path, null);
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", path, null, markHardcore: true);
 
             using (var prepared = target.PrepareUpload())
             {
@@ -77,7 +77,7 @@ namespace RomM.Tests
             var card = Encoding.ASCII.GetBytes("abc");
             File.WriteAllBytes(path, card);
 
-            var target = new Pcsx2MemoryCardSaveTarget("retroarch", path, null);
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", path, null, markHardcore: true);
 
             string preparedPath;
             using (var prepared = target.PrepareUpload())
@@ -90,6 +90,43 @@ namespace RomM.Tests
 
             Assert.False(File.Exists(preparedPath));
             Assert.Equal(card, File.ReadAllBytes(path));
+        }
+
+        // Casual (non-hardcore) saves must not be tagged: reporting/uploading a trailer would mark
+        // a casual playthrough as hardcore on the server and desync hashes with Argosy.
+        [Fact]
+        public void Reports_bare_size_and_hash_when_hardcore_is_not_detected()
+        {
+            var path = Path_("Game.ps2");
+            var card = Encoding.ASCII.GetBytes("abc");
+            File.WriteAllBytes(path, card);
+
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", path, null, markHardcore: false);
+
+            Assert.Equal(card.Length, target.SizeBytes);
+            using (var prepared = target.PrepareUpload())
+            {
+                Assert.False(Pcsx2MemoryCard.HasTrailer(File.ReadAllBytes(prepared.FilePath)));
+                Assert.Equal(SaveFileHash.Md5HexFile(prepared.FilePath), target.ContentHash());
+                Assert.Equal(card.Length, new FileInfo(prepared.FilePath).Length);
+            }
+        }
+
+        // Defensive: a stray trailer on disk must not leak into a casual upload.
+        [Fact]
+        public void Strips_an_existing_trailer_when_uploading_a_casual_save()
+        {
+            var path = Path_("Game.ps2");
+            var card = Encoding.ASCII.GetBytes("abc");
+            File.WriteAllBytes(path, Pcsx2MemoryCard.AppendTrailer(card));
+
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", path, null, markHardcore: false);
+
+            using (var prepared = target.PrepareUpload())
+            {
+                Assert.Equal(card, File.ReadAllBytes(prepared.FilePath));
+                Assert.Equal(SaveFileHash.Md5HexFile(prepared.FilePath), target.ContentHash());
+            }
         }
 
         [Fact]
@@ -155,7 +192,7 @@ namespace RomM.Tests
             var updatedAt = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
             File.SetLastWriteTimeUtc(existing, updatedAt);
 
-            var target = new Pcsx2MemoryCardSaveTarget("retroarch", configured, existing);
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", configured, existing, markHardcore: true);
 
             Assert.True(target.Exists);
             Assert.Equal(Encoding.ASCII.GetBytes("old"), File.ReadAllBytes(configured));
@@ -180,7 +217,7 @@ namespace RomM.Tests
             File.WriteAllBytes(configured, Encoding.ASCII.GetBytes("current"));
             File.WriteAllBytes(existing, Encoding.ASCII.GetBytes("old"));
 
-            var target = new Pcsx2MemoryCardSaveTarget("retroarch", configured, existing);
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", configured, existing, markHardcore: true);
 
             Assert.Equal(Encoding.ASCII.GetBytes("current"), File.ReadAllBytes(configured));
             Assert.Equal(Pcsx2MemoryCard.Md5HexWithTrailer(configured), target.ContentHash());
@@ -197,7 +234,7 @@ namespace RomM.Tests
             Directory.CreateDirectory(Path.GetDirectoryName(existing));
             File.WriteAllBytes(existing, Encoding.ASCII.GetBytes("old"));
 
-            var target = new Pcsx2MemoryCardSaveTarget("retroarch", configured, existing);
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", configured, existing, markHardcore: true);
             target.ApplyDownload(Encoding.ASCII.GetBytes("new"), null);
 
             Assert.Equal(Encoding.ASCII.GetBytes("new"), File.ReadAllBytes(configured));

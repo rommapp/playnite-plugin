@@ -128,6 +128,31 @@ namespace RomM.Tests
         }
 
         [Fact]
+        public void Hash_without_trailer_ignores_a_trailer_already_on_disk()
+        {
+            var bare = Path_("bare.ps2");
+            File.WriteAllBytes(bare, Encoding.ASCII.GetBytes("abc"));
+
+            var path = Path_("Game.ps2");
+            File.WriteAllBytes(path, Concat(Encoding.ASCII.GetBytes("abc"), Trailer));
+
+            // MD5 of the bare card "abc" (no trailer appended).
+            Assert.Equal(SaveFileHash.Md5HexFile(bare), Pcsx2MemoryCard.Md5HexWithoutTrailer(path));
+        }
+
+        [Fact]
+        public void Hash_without_trailer_matches_bare_card()
+        {
+            var bare = Path_("bare2.ps2");
+            File.WriteAllBytes(bare, Encoding.ASCII.GetBytes("abc"));
+
+            var path = Path_("Game.ps2");
+            File.WriteAllBytes(path, Encoding.ASCII.GetBytes("abc"));
+
+            Assert.Equal(SaveFileHash.Md5HexFile(bare), Pcsx2MemoryCard.Md5HexWithoutTrailer(path));
+        }
+
+        [Fact]
         public void Reads_the_trailer_length_from_a_file_without_loading_the_card()
         {
             var path = Path_("Game.ps2");

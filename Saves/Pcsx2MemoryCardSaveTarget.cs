@@ -6,16 +6,19 @@ namespace RomM.Saves
     /// <summary>
     /// A PS2 memory card kept per game, which is how argosy-launcher (ARMSX2/LRPS2) files PS2
     /// saves: one raw card named after the ROM. The file on disk is the bare card the emulator
-    /// reads; the server copy carries Argosy's hardcore trailer, so upload and download translate
-    /// between the two.
+    /// reads. The server copy carries Argosy's hardcore trailer only when the game was played in
+    /// RetroArch hardcore mode, so upload and download translate between the two.
     ///
-    /// The hash and size reported to RomM include the trailer even though the local file does not
-    /// carry one. Reporting the bare card's digest would make every negotiate compare against a
-    /// save that can never match, and the server would see a conflict on every sync.
+    /// When hardcore is marked, the hash and size reported to RomM include the trailer even though
+    /// the local file does not carry one. Reporting the bare card's digest would make every
+    /// negotiate compare against a save that can never match, and the server would see a conflict
+    /// on every sync. When not hardcore, the bare card is reported/uploaded as-is (and any stray
+    /// trailer on disk is ignored defensively).
     /// </summary>
     internal sealed class Pcsx2MemoryCardSaveTarget : SaveTarget
     {
         private readonly string _writePath;
+        private readonly bool _markHardcore;
         private string _readPath;
 
         /// <param name="writePath">
@@ -29,10 +32,15 @@ namespace RomM.Saves
         /// alone would let a no-op (identical server bytes) or an upload finish without ever putting
         /// the progress where the current core reads it.
         /// </param>
-        public Pcsx2MemoryCardSaveTarget(string emulatorTag, string writePath, string existingPath)
+        /// <param name="markHardcore">
+        /// True when RetroArch hardcore mode is detected for this game/core, in which case the
+        /// Argosy hardcore trailer is appended on upload and included in hash/size.
+        /// </param>
+        public Pcsx2MemoryCardSaveTarget(string emulatorTag, string writePath, string existingPath, bool markHardcore = false)
         {
             EmulatorTag = emulatorTag;
             _writePath = writePath;
+            _markHardcore = markHardcore;
 
             // The configured card wins when it exists; otherwise the older card is the fallback.
             _readPath = File.Exists(writePath) || string.IsNullOrEmpty(existingPath)
@@ -83,13 +91,18 @@ namespace RomM.Saves
 
         public override DateTime UpdatedAtUtc => new FileInfo(_readPath).LastWriteTimeUtc;
 
-        public override long SizeBytes => Pcsx2MemoryCard.GetCardLength(_readPath) + Pcsx2MemoryCard.TrailerLength;
+        public override long SizeBytes => _markHardcore
+            ? Pcsx2MemoryCard.GetCardLength(_readPath) + Pcsx2MemoryCard.TrailerLength
+            : Pcsx2MemoryCard.GetCardLength(_readPath);
 
-        public override string ContentHash() => Pcsx2MemoryCard.Md5HexWithTrailer(_readPath);
+        public override string ContentHash() => _markHardcore
+            ? Pcsx2MemoryCard.Md5HexWithTrailer(_readPath)
+            : Pcsx2MemoryCard.Md5HexWithoutTrailer(_readPath);
 
         public override PreparedUpload PrepareUpload()
         {
-            var bytes = Pcsx2MemoryCard.AppendTrailer(File.ReadAllBytes(_readPath));
+            var card = Pcsx2MemoryCard.StripTrailer(File.ReadAllBytes(_readPath));
+            var bytes = _markHardcore ? Pcsx2MemoryCard.AppendTrailer(card) : card;
             var temporaryPath = Path.Combine(
                 Path.GetTempPath(),
                 "romm-pcsx2-" + Guid.NewGuid().ToString("N") + Pcsx2MemoryCard.SaveExtension);

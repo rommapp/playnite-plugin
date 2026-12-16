@@ -177,6 +177,10 @@ namespace RomM.Saves.Handlers
                     $"[SaveSync] {request.Game?.Name}: pcsx2_shared_memory_cards was not found; assuming per-game memory cards.");
             }
 
+            var hardcore = IsRetroArchHardcoreEnabled(cfg, configRoot, coreFolder, gameName);
+            request.Logger?.Info(
+                $"[SaveSync] {request.Game?.Name}: PS2 hardcore marker {(hardcore ? "enabled" : "disabled")} (cheevos_hardcore_mode_enable).");
+
             var expectedPath = RetroArchConfig.ResolveSaveFilePath(
                 cfg, request.ContentPath, coreFolder, baseDir, Pcsx2MemoryCard.SaveExtension);
             if (string.IsNullOrEmpty(expectedPath))
@@ -191,7 +195,7 @@ namespace RomM.Saves.Handlers
                 ? expectedPath
                 : FindExistingSave(saveRoot, gameName, Pcsx2MemoryCard.SaveExtension);
 
-            return new Pcsx2MemoryCardSaveTarget(EmulatorTag, expectedPath, existing);
+            return new Pcsx2MemoryCardSaveTarget(EmulatorTag, expectedPath, existing, hardcore);
         }
 
         /// <summary>
@@ -388,6 +392,84 @@ namespace RomM.Saves.Handlers
         internal static string ReadPcsx2Option(string configRoot, string key)
         {
             return ReadPcsx2Option(configRoot, null, null, key);
+        }
+
+        /// <summary>
+        /// Detects RetroArch achievements hardcore mode for the given game/core. Mirrors the
+        /// override precedence RetroArch uses: game override cfg, then core override cfg, then the
+        /// main retroarch.cfg. Missing/unknown values default to false so casual saves are never
+        /// marked as hardcore by accident.
+        /// </summary>
+        internal static bool IsRetroArchHardcoreEnabled(
+            IDictionary<string, string> cfg, string configRoot, string coreFolder, string gameName)
+        {
+            var value = ReadRetroArchCfgOption(configRoot, coreFolder, gameName, "cheevos_hardcore_mode_enable");
+            if (value == null && cfg != null && cfg.TryGetValue("cheevos_hardcore_mode_enable", out var globalValue))
+                value = globalValue;
+
+            return string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Reads a RetroArch cfg option with per-game and per-core override precedence. A per-game
+        /// or per-core override file, when present, is authoritative for keys it defines (a missing
+        /// key falls back to the main config), matching RetroArch's config-override behavior.
+        /// </summary>
+        internal static string ReadRetroArchCfgOption(string configRoot, string coreFolder, string gameName, string key)
+        {
+            if (string.IsNullOrEmpty(configRoot) || string.IsNullOrEmpty(coreFolder))
+                return null;
+
+            var coreDir = Path.Combine(configRoot, "config", coreFolder);
+            if (!Directory.Exists(coreDir))
+                return null;
+
+            var gameFile = FindCfgFile(coreDir, gameName);
+            if (gameFile != null)
+            {
+                var gameCfg = RetroArchConfig.Parse(File.ReadAllText(gameFile));
+                if (gameCfg.TryGetValue(key, out var gameValue) && !string.IsNullOrEmpty(gameValue))
+                    return gameValue;
+            }
+
+            var coreFile = FindCoreCfgFile(coreDir);
+            if (coreFile != null)
+            {
+                var coreCfg = RetroArchConfig.Parse(File.ReadAllText(coreFile));
+                if (coreCfg.TryGetValue(key, out var coreValue) && !string.IsNullOrEmpty(coreValue))
+                    return coreValue;
+            }
+
+            return null;
+        }
+
+        private static string FindCfgFile(string folder, string gameName)
+        {
+            if (string.IsNullOrEmpty(gameName))
+                return null;
+
+            var exact = Path.Combine(folder, gameName + ".cfg");
+            return File.Exists(exact) ? exact : null;
+        }
+
+        private static string FindCoreCfgFile(string folder)
+        {
+            try
+            {
+                var dirName = Path.GetFileName(folder);
+                if (!string.IsNullOrEmpty(dirName))
+                {
+                    var exact = Path.Combine(folder, dirName + ".cfg");
+                    if (File.Exists(exact))
+                        return exact;
+                }
+            }
+            catch
+            {
+                // Treat as missing.
+            }
+
+            return null;
         }
 
         /// <summary>

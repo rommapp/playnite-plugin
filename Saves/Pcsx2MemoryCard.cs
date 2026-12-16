@@ -190,6 +190,35 @@ namespace RomM.Saves
             }
         }
 
+        /// <summary>
+        /// MD5 of the bare card, ignoring any hardcore trailer that may already be on disk.
+        /// Used when the save must be reported/uploaded without the hardcore marker.
+        /// </summary>
+        public static string Md5HexWithoutTrailer(string path)
+        {
+            var trailerLength = GetTrailerLength(path);
+
+            using (var stream = File.OpenRead(path))
+            using (var md5 = MD5.Create())
+            {
+                long remaining = stream.Length - trailerLength;
+                var buffer = new byte[81920];
+
+                while (remaining > 0)
+                {
+                    var read = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
+                    if (read <= 0)
+                        break;
+
+                    md5.TransformBlock(buffer, 0, read, buffer, 0);
+                    remaining -= read;
+                }
+
+                md5.TransformFinalBlock(new byte[0], 0, 0);
+                return RomMHash.ToHex(md5.Hash);
+            }
+        }
+
         private static int ReadInt32LittleEndian(byte[] buffer, int offset)
         {
             return buffer[offset]
