@@ -49,8 +49,8 @@ namespace RomM.Tests
         }
 
         // The folder RetroArch writes to is named after the core's runtime library name, not after
-        // the Playnite profile. A decoy "pcsx2" folder (what the old .srm path created) must not
-        // win over the folder the core options prove the core is using.
+        // the Playnite profile. A decoy "pcsx2" folder must not win over the folder the core options
+        // prove the core is using.
         [Fact]
         public void Prefers_the_folder_retroarchs_core_options_name()
         {
@@ -59,7 +59,7 @@ namespace RomM.Tests
             Directory.CreateDirectory(Path.Combine(saveRoot, "pcsx2"));
             File.WriteAllBytes(Path.Combine(saveRoot, "pcsx2", "Game.ps2"), new byte[1]);
 
-            Assert.Equal("ParaLLEl PS2", RetroArchSaveHandler.ResolvePcsx2CoreFolder(baseDir, saveRoot));
+            Assert.Equal("ParaLLEl PS2", RetroArchSaveHandler.ResolvePcsx2CoreFolder(baseDir, saveRoot, null));
         }
 
         [Fact]
@@ -69,7 +69,7 @@ namespace RomM.Tests
             Directory.CreateDirectory(Path.Combine(baseDir, "saves", "LRPS2"));
 
             Assert.Equal("LRPS2",
-                RetroArchSaveHandler.ResolvePcsx2CoreFolder(baseDir, Path.Combine(baseDir, "saves")));
+                RetroArchSaveHandler.ResolvePcsx2CoreFolder(baseDir, Path.Combine(baseDir, "saves"), null));
         }
 
         [Fact]
@@ -79,7 +79,8 @@ namespace RomM.Tests
             File.WriteAllText(Path.Combine(baseDir, "retroarch-core-options.cfg"),
                 "pcsx2_shared_memory_cards = \"enabled\"\n");
 
-            Assert.Equal("disabled", RetroArchSaveHandler.ReadPcsx2Option(baseDir, "pcsx2_shared_memory_cards"));
+            Assert.Equal("disabled",
+                RetroArchSaveHandler.ReadPcsx2Option(baseDir, "ParaLLEl PS2", "Game", "pcsx2_shared_memory_cards"));
         }
 
         // RetroArch loads a game-specific .opt instead of the core/global options, so the guard has

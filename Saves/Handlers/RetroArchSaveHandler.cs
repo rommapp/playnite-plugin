@@ -18,6 +18,10 @@ namespace RomM.Saves.Handlers
     /// </summary>
     internal sealed class RetroArchSaveHandler : ISaveHandler
     {
+        private const string SharedMemoryCardsOption = "pcsx2_shared_memory_cards";
+        private const string AchievementsOption = "cheevos_enable";
+        private const string HardcoreModeOption = "cheevos_hardcore_mode_enable";
+
         public string EmulatorTag => "retroarch";
 
         // Playnite's own definition first, then the name the user gave it. Deliberately no probe for
@@ -108,9 +112,8 @@ namespace RomM.Saves.Handlers
         /// Locates the per-game memory card LRPS2 writes when "Shared Memory Cards" is off. The card
         /// is a bare <c>&lt;rom&gt;.ps2</c> under RetroArch's save directory, which is the same
         /// place its .srm saves live -- but the core folder is named after the core's runtime
-        /// library name ("ParaLLEl PS2"), which Playnite's profile name ("PCSX2") does not match.
-        /// Treating the profile name as the folder is what put the old .srm somewhere RetroArch
-        /// never read, so the folder is taken from RetroArch's own artefacts instead.
+        /// library name ("ParaLLEl PS2"), which Playnite's profile name ("PCSX2") does not match,
+        /// so the folder is taken from RetroArch's own files.
         /// </summary>
         private SaveTarget ResolvePcsx2Target(
             SaveTargetRequest request,
@@ -130,9 +133,6 @@ namespace RomM.Saves.Handlers
             var infoDirectory = ExistingDirectory(
                 RetroArchConfig.ResolvePathSetting(cfg, "libretro_info_path", baseDir));
 
-            // Which core build is running is decided by that core, never by which options file was
-            // touched last: an old build's file being newer must not steer the shared-card guard or
-            // the download destination to a folder the launched core never reads.
             var launchedFolder = FindLaunchedPcsx2CoreFolder(baseDir, request.Profile, infoDirectory);
             var coreFolder = ResolvePcsx2CoreFolder(configRoot, saveRoot, launchedFolder, configDirectory);
             var optionFolders = FindPcsx2OptionFolders(configRoot, configDirectory);
@@ -173,7 +173,7 @@ namespace RomM.Saves.Handlers
             // The core shares its cards unless the option says "disabled", so an option that was
             // never written means shared cards too.
             var sharedCards = ReadPcsx2Option(
-                configRoot, coreFolder, gameName, "pcsx2_shared_memory_cards", contentDirName, configDirectory, cfg,
+                configRoot, coreFolder, gameName, SharedMemoryCardsOption, contentDirName, configDirectory, cfg,
                 RetroArchConfig.ResolvePathSetting(cfg, "core_options_path", baseDir));
             if (!string.Equals(sharedCards, "disabled", StringComparison.OrdinalIgnoreCase))
             {
@@ -181,7 +181,7 @@ namespace RomM.Saves.Handlers
                     "RetroArch is using shared PS2 memory cards, so it never reads the per-game card this save would sync. " +
                     "Set 'Shared Memory Cards (Restart)' to disabled in the PCSX2 core options and sync again.";
                 request.Logger?.Warn(
-                    $"[SaveSync] {request.Game?.Name}: PS2 save sync is off because pcsx2_shared_memory_cards is " +
+                    $"[SaveSync] {request.Game?.Name}: PS2 save sync is off because {SharedMemoryCardsOption} is " +
                     (sharedCards == null ? "not set, which means enabled." : "enabled."));
                 return null;
             }
@@ -189,7 +189,7 @@ namespace RomM.Saves.Handlers
             var hardcore = IsRetroArchHardcoreEnabled(
                 cfg, configRoot, coreFolder, gameName, contentDirName, configDirectory);
             request.Logger?.Info(
-                $"[SaveSync] {request.Game?.Name}: PS2 hardcore marker {(hardcore ? "enabled" : "disabled")} (cheevos_hardcore_mode_enable).");
+                $"[SaveSync] {request.Game?.Name}: PS2 hardcore marker {(hardcore ? "enabled" : "disabled")} ({HardcoreModeOption}).");
 
             var expectedPath = RetroArchConfig.ResolveSaveFilePath(
                 cfg, request.ContentPath, coreFolder, baseDir, Pcsx2MemoryCard.SaveExtension);
@@ -198,9 +198,7 @@ namespace RomM.Saves.Handlers
 
             // The configured path is where the core *would* write. When nothing is there, the card
             // may still exist under a folder we did not predict (a different core build names its
-            // folder differently), so search by ROM name before assuming there is none. The found
-            // card is only the read source: the target still writes downloads to the configured
-            // path, so they land in the folder the current configuration says the core reads.
+            // folder differently), so search by ROM name before assuming there is none.
             var existing = File.Exists(expectedPath)
                 ? expectedPath
                 : FindExistingSave(saveRoot, gameName, Pcsx2MemoryCard.SaveExtension);
@@ -214,18 +212,11 @@ namespace RomM.Saves.Handlers
         ///
         /// RetroArch names <c>config\&lt;core&gt;\&lt;core&gt;.opt</c> and <c>saves\&lt;core&gt;</c>
         /// with the same library name, and the PCSX2 core's options are recognisable by their
-        /// <c>pcsx2_</c> keys. A profile name ("PCSX2") or a stale .info name ("LRPS2") would name
-        /// the wrong folder, so the launched core's own .info is only used when the folder it names
-        /// actually exists.
-        ///
-        /// <paramref name="launchedFolder"/> is that .info name, when one was found. An install that
-        /// has been through more than one PS2 core build keeps several option and save folders;
-        /// picking the newest file would let a stale build decide the shared-card guard and the
-        /// download folder. The launched core wins, then a single remaining folder; several
-        /// unexplained folders are reported as ambiguous instead of guessed.
+        /// <c>pcsx2_</c> keys. <paramref name="launchedFolder"/>, the name from the launched core's
+        /// .info file, wins when that folder exists; a stale .info can name one that does not.
         /// </summary>
         internal static string ResolvePcsx2CoreFolder(
-            string configRoot, string saveRoot, string launchedFolder = null, string configDirectory = null)
+            string configRoot, string saveRoot, string launchedFolder, string configDirectory = null)
         {
             var optionFolders = FindPcsx2OptionFolders(configRoot, configDirectory);
             var candidates = optionFolders
@@ -257,9 +248,8 @@ namespace RomM.Saves.Handlers
             if (optionFolders.Count == 1)
                 return optionFolders[0];
 
-            // Options for several builds with no way to tell which one was launched. Returning one
-            // would write the card where the running core may never look, so let the caller report
-            // the ambiguity.
+            // Any pick here could write the card where the running core never looks, so the caller
+            // reports the ambiguity instead.
             if (optionFolders.Count > 1)
                 return null;
 
@@ -383,16 +373,6 @@ namespace RomM.Saves.Handlers
         }
 
         /// <summary>
-        /// Reads a PCSX2 core option, preferring the per-core file over the global one exactly as
-        /// RetroArch does. Null when the option was never written, which leaves the core on its
-        /// own default.
-        /// </summary>
-        internal static string ReadPcsx2Option(string configRoot, string key)
-        {
-            return ReadPcsx2Option(configRoot, null, null, key);
-        }
-
-        /// <summary>
         /// Detects RetroArch achievements hardcore mode for the given game/core. Mirrors the
         /// override precedence RetroArch uses: game override cfg, then content folder override cfg,
         /// then core override cfg, then the main retroarch.cfg. Missing/unknown values default to false so
@@ -417,7 +397,7 @@ namespace RomM.Saves.Handlers
             }
 
             // Hardcore has no effect when achievements are disabled; don't mark a casual save as hardcore.
-            return IsOn("cheevos_hardcore_mode_enable") && IsOn("cheevos_enable");
+            return IsOn(HardcoreModeOption) && IsOn(AchievementsOption);
         }
 
         /// <summary>

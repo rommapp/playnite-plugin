@@ -207,9 +207,7 @@ namespace RomM.Tests
             Assert.Equal(serverTime, target.UpdatedAtUtc);
         }
 
-        // A card left in an older core folder has to be copied to the configured path before it is
-        // reported. Otherwise a no-op (identical server bytes) or an upload would finish without
-        // ever putting the progress where the current core reads it.
+        // A no-op or an upload never writes the card locally, so the copy cannot wait for a download.
         [Fact]
         public void Copies_the_card_it_found_to_the_configured_path_before_reporting_it()
         {
@@ -251,9 +249,7 @@ namespace RomM.Tests
             Assert.Equal(Pcsx2MemoryCard.Md5HexWithTrailer(configured), target.ContentHash());
         }
 
-        // A card left in an older core folder is copied into the current location first, and a
-        // download then replaces it there. Writing the old location would leave the running core
-        // starting without the save that was just downloaded.
+        // Writing the old location would leave the running core without the downloaded save.
         [Fact]
         public void Writes_a_download_to_the_configured_path_even_when_an_older_card_exists()
         {

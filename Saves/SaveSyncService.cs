@@ -131,10 +131,8 @@ namespace RomM.Saves
                         ApplyOperation(op, deviceId, negotiation.SessionId, target, outcome, cancellationToken);
                     }
 
-                    // RomM tracks saves already delivered to each device. If a local PS2 card is
-                    // later removed, negotiate can legitimately return no download even though the
-                    // server still has it. Recover the newest compatible card only in that missing-
-                    // file case; never override a local card or a successful negotiated transfer.
+                    // RomM tracks saves already delivered to each device, so once a local PS2 card is
+                    // deleted negotiate can return no download even though the server still has it.
                     if (!target.Exists && outcome.Downloaded == 0 && target is Pcsx2MemoryCardSaveTarget)
                     {
                         RecoverMissingPcsx2Card(romId, deviceId, negotiation.SessionId, target, outcome, cancellationToken);

@@ -41,11 +41,6 @@ namespace RomM.Saves
             _path = writePath;
             _markHardcore = markHardcore;
 
-            // The configured card wins when it exists; otherwise the older card is the fallback.
-            // A card left in an older core folder is not the file the current core reads. Move a
-            // copy into place before negotiate can decide there is nothing to do; otherwise a
-            // no-op or an upload leaves the progress behind and the next launch starts without the
-            // save that sync just reported as present.
             if (!File.Exists(writePath) && File.Exists(existingPath))
             {
                 var directory = Path.GetDirectoryName(writePath);
@@ -134,8 +129,6 @@ namespace RomM.Saves
 
         public override void ApplyDownload(byte[] payload, DateTime? serverUpdatedAtUtc)
         {
-            // The emulator reads the bare card: Argosy's marker is a sync artefact, not part of the
-            // memory card format, and leaving it in place would corrupt the image.
             var card = Pcsx2MemoryCard.StripTrailer(payload);
 
             var directory = Path.GetDirectoryName(_path);

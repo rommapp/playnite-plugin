@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using RomM.Saves;
 
 namespace RomM.Models.RomM.Save
 {
@@ -106,9 +107,8 @@ namespace RomM.Models.RomM.Save
     }
 
     /// <summary>
-    /// A save returned by GET /api/saves?rom_id=... . The sync recovery path uses this only when
-    /// a PS2 memory card is missing locally and negotiate has no download operation (for example,
-    /// because the device already confirmed an earlier download that was later deleted locally).
+    /// A save returned by GET /api/saves?rom_id=... . Used to restore a PS2 memory card that is
+    /// missing locally when negotiate offers no download for it.
     /// </summary>
     public class RomMSaveRecord
     {
@@ -193,7 +193,7 @@ namespace RomM.Models.RomM.Save
                                 string.Equals(save.Emulator, "armsx2", StringComparison.OrdinalIgnoreCase)) &&
                                string.Equals(
                                    string.IsNullOrEmpty(save.FileExtension) ? Path.GetExtension(save.FileName) : "." + save.FileExtension.TrimStart('.'),
-                                   ".ps2",
+                                   Pcsx2MemoryCard.SaveExtension,
                                    StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(save => save.UpdatedAt)
                 .ThenByDescending(save => save.Id)

@@ -26,6 +26,10 @@ namespace RomM.Saves
         /// <summary>Length of the trailer this plugin writes, used for the size reported to RomM.</summary>
         public const int TrailerLength = 28;
 
+        // The parts of the trailer that follow the JSON: its int32 length, then the magic.
+        private const int LengthFieldSize = 4;
+        private const int FooterLength = LengthFieldSize + 8;
+
         private const string HardcoreJson = "{\"h\":true,\"v\":1}";
 
         // The trailer's own length field may describe anything up to this; a bigger value is not a
@@ -38,11 +42,11 @@ namespace RomM.Saves
         public static byte[] CreateTrailer()
         {
             var json = Encoding.UTF8.GetBytes(HardcoreJson);
-            var trailer = new byte[json.Length + 4 + TrailerMagic.Length];
+            var trailer = new byte[json.Length + FooterLength];
 
             Buffer.BlockCopy(json, 0, trailer, 0, json.Length);
             WriteInt32LittleEndian(trailer, json.Length, json.Length);
-            Buffer.BlockCopy(TrailerMagic, 0, trailer, json.Length + 4, TrailerMagic.Length);
+            Buffer.BlockCopy(TrailerMagic, 0, trailer, json.Length + LengthFieldSize, TrailerMagic.Length);
 
             return trailer;
         }
@@ -54,11 +58,7 @@ namespace RomM.Saves
         /// </summary>
         public static int GetTrailerLength(byte[] payload)
         {
-            if (payload == null)
-                return 0;
-
-            // Empty JSON still needs the length field and the magic.
-            if (payload.Length < 12 + 1)
+            if (payload == null || payload.Length <= FooterLength)
                 return 0;
 
             var magicOffset = payload.Length - TrailerMagic.Length;
@@ -68,11 +68,11 @@ namespace RomM.Saves
                     return 0;
             }
 
-            int jsonLength = ReadInt32LittleEndian(payload, payload.Length - 12);
+            int jsonLength = ReadInt32LittleEndian(payload, payload.Length - FooterLength);
             if (jsonLength < 1 || jsonLength > MaxJsonLength)
                 return 0;
 
-            var total = 12 + jsonLength;
+            var total = FooterLength + jsonLength;
             if (total > payload.Length)
                 return 0;
 
@@ -91,8 +91,8 @@ namespace RomM.Saves
                 using (var stream = File.OpenRead(path))
                 {
                     var length = stream.Length;
-                    var tailLength = (int)Math.Min(length, 12 + MaxJsonLength);
-                    if (tailLength < 13)
+                    var tailLength = (int)Math.Min(length, FooterLength + MaxJsonLength);
+                    if (tailLength <= FooterLength)
                         return 0;
 
                     stream.Seek(length - tailLength, SeekOrigin.Begin);
@@ -171,7 +171,6 @@ namespace RomM.Saves
 
         /// <summary>
         /// MD5 of the bare card, ignoring any hardcore trailer that may already be on disk.
-        /// Used when the save must be reported/uploaded without the hardcore marker.
         /// </summary>
         public static string Md5HexWithoutTrailer(string path)
         {
