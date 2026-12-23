@@ -80,10 +80,10 @@ namespace RomM.Games
             => RomMRevisionFactory.Build(rom, _plugin.Settings.RomMHost);
 
         // Main library import functions
-        public List<Game> ProcessData()
+        // importedGameIds collects the id of every ROM seen, for RemoveMissingGames.
+        public List<Game> ProcessData(HashSet<string> importedGameIds)
         {
             var games = new List<Game>();
-            var importedGameIds = new HashSet<string>();
             _plugin.PlayniteApi.Database.Platforms.Add(_mapping.RomMPlatform.PlayniteName);
 
             // Batch the add/update/remove writes so Playnite raises a single update pass instead of
@@ -198,11 +198,6 @@ namespace RomM.Games
                 }
 
                 _plugin.Logger.Info($"[Importer] Finished adding new games for {_mapping.RomMPlatform.PlayniteName}");
-
-                if (!_plugin.Settings.KeepDeletedGames)
-                {
-                    RemoveMissingGames(importedGameIds);
-                }
             }
 
             return games;
@@ -299,7 +294,9 @@ namespace RomM.Games
             }
         }
 
-        private void RemoveMissingGames(HashSet<string> importedGameIds)
+        // Removes this platform's games that are no longer on the server. Only safe once every mapping
+        // has been imported: until then a game of a same-named platform looks missing.
+        public void RemoveMissingGames(HashSet<string> importedGameIds)
         {
             // Snapshot before mutating; removing while enumerating the live query is unsafe.
             var gamesInDatabase = _plugin.Playnite.Database.Games.Where(g =>
@@ -314,7 +311,8 @@ namespace RomM.Games
                 if (_args.CancelToken.IsCancellationRequested)
                     break;
 
-                if (importedGameIds.Contains(game.GameId))
+                if (!RomMMissingGames.ShouldRemove(game.GameId, importedGameIds,
+                                                   () => _plugin.MappingFor(game)?.RomMPlatformId, _mapping.RomMPlatformId))
                 {
                     continue;
                 }

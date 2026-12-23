@@ -6,10 +6,10 @@ namespace RomM.Tests
     public class RomMPlatformTests
     {
         [Fact]
-        public void Equal_when_names_match_regardless_of_id()
+        public void Equal_when_ids_match_regardless_of_name()
         {
             var a = new RomMPlatform { Name = "Game Boy Advance", Id = 1 };
-            var b = new RomMPlatform { Name = "Game Boy Advance", Id = 2 };
+            var b = new RomMPlatform { Name = "GBA", Id = 1 };
 
             Assert.True(a.Equals(b));
             Assert.True(a == b);
@@ -18,23 +18,13 @@ namespace RomM.Tests
         }
 
         [Fact]
-        public void Not_equal_when_names_differ()
+        public void Not_equal_when_ids_differ_even_if_names_match()
         {
-            var a = new RomMPlatform { Name = "Game Boy Advance" };
-            var b = new RomMPlatform { Name = "Super Nintendo" };
+            var a = new RomMPlatform { Name = "Game Boy Advance", Id = 1 };
+            var b = new RomMPlatform { Name = "Game Boy Advance", Id = 2 };
 
             Assert.False(a.Equals(b));
             Assert.True(a != b);
-        }
-
-        [Fact]
-        public void Null_name_yields_zero_hashcode_and_equals_other_null_name()
-        {
-            var a = new RomMPlatform { Name = null };
-            var b = new RomMPlatform { Name = null };
-
-            Assert.Equal(0, a.GetHashCode());
-            Assert.True(a.Equals(b));
         }
 
         [Fact]

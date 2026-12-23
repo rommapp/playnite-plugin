@@ -52,6 +52,9 @@ namespace RomM.Games
             IList<RomMCollection> favoritCollections = _plugin.FetchFavorites();
             var favorites = favoritCollections.FirstOrDefault(c => c.IsFavorite)?.RomIds ?? new List<int>();
 
+            var imports = new List<RomMImport>();
+            var importedGameIds = new HashSet<string>();
+
             // Pull ROM data for each enabled mapping and add the games to playnite
             foreach (var mapping in enabledMappings)
             {
@@ -106,7 +109,17 @@ namespace RomM.Games
                 // thread-safe, so each mapping is processed sequentially to avoid races/DependencySource
                 // errors. The expensive network fetch above already ran synchronously.
                 RomMImport newImport = new RomMImport(_plugin, args, mapping, romMROMs, favorites);
-                games.AddRange(newImport.ProcessData());
+                games.AddRange(newImport.ProcessData(importedGameIds));
+                imports.Add(newImport);
+            }
+
+            if (!_plugin.Settings.KeepDeletedGames)
+            {
+                using (_plugin.Playnite.Database.BufferedUpdate())
+                {
+                    foreach (var import in imports)
+                        import.RemoveMissingGames(importedGameIds);
+                }
             }
 
             return games;

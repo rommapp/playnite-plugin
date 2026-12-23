@@ -10,7 +10,9 @@ public class RomMPlatform : IEquatable<RomMPlatform>
         {
             if (Object.ReferenceEquals(other, null)) return false;
             if (Object.ReferenceEquals(other, this)) return true;
-            return this.Name == other.Name;
+            // Not Name: two platforms can share one, and the settings dropdown would then show and
+            // save the first of them whichever was picked.
+            return this.Id == other.Id;
         }
 
         public sealed override bool Equals(object obj)
@@ -31,8 +33,8 @@ public class RomMPlatform : IEquatable<RomMPlatform>
         }
         public override int GetHashCode()
         {
-            // Must agree with Equals (which compares Name) to honour the equality/hashcode contract.
-            return this.Name?.GetHashCode() ?? 0;
+            // Must agree with Equals (which compares Id) to honour the equality/hashcode contract.
+            return this.Id;
         }
 
         [JsonProperty("id")]
