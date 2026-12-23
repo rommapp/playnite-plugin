@@ -31,6 +31,15 @@ namespace RomM.Games
         bool _platformHasRivalMapping;
         // The emulator and profile this import writes onto play actions.
         readonly AppliedPlayAction _mapped;
+        // The Playnite platform this mapping's games are filed under.
+        readonly MetadataProperty _platformProperty;
+        readonly Platform _platform;
+        // The platform earlier versions created from RomM's name for it ("Wii" beside Playnite's
+        // "Nintendo Wii"). Null when there is none; its games are moved to _platform.
+        readonly Platform _outdatedPlatform;
+
+        /// <summary>Every Playnite platform this mapping's games may be on.</summary>
+        public List<Guid> PlatformIds => new[] { _platform, _outdatedPlatform }.Where(p => p != null).Select(p => p.Id).ToList();
 
         public RomMImport(RomM plugin, LibraryImportGamesArgs args, EmulatorMapping mapping, List<RomMRom> roms, List<int> favourites)
         {
@@ -73,6 +82,13 @@ namespace RomM.Games
             _platformHasRivalMapping = plugin.Settings?.HasRivalMapping(mapping) == true;
 
             _mapped = new AppliedPlayAction(mapping.EmulatorId, mapping.EmulatorProfileId);
+
+            var platforms = plugin.Playnite.Database.Platforms;
+            _platformProperty = RomMPlatformMatcher.ToProperty(mapping.RomMPlatform, plugin.Playnite.Emulation.Platforms);
+            _platform = platforms.Add(_platformProperty);
+            _outdatedPlatform = platforms.FirstOrDefault(p =>
+                p.Id != _platform.Id && string.IsNullOrEmpty(p.SpecificationId) &&
+                p.Name == mapping.RomMPlatform.PlayniteName);
         }
 
         // Builds the per-ROM download descriptor via the shared factory (see RomMRevisionFactory).
@@ -84,7 +100,6 @@ namespace RomM.Games
         public List<Game> ProcessData(HashSet<string> importedGameIds)
         {
             var games = new List<Game>();
-            _plugin.PlayniteApi.Database.Platforms.Add(_mapping.RomMPlatform.PlayniteName);
 
             // Batch the add/update/remove writes so Playnite raises a single update pass instead of
             // per-item churn for the whole platform.
@@ -148,6 +163,7 @@ namespace RomM.Games
                     if (_existingGames.TryGetValue(gameID, out var existingGame))
                     {
                         bool changed = RefreshPlayAction(existingGame, previous, out var applied);
+                        changed |= MoveToCurrentPlatform(existingGame);
 
                         // Sync user data
                         if (_plugin.Settings.KeepRomMSynced)
@@ -174,7 +190,9 @@ namespace RomM.Games
                     {
                         // The adopted entry is an existing game re-keyed under the new id, so its
                         // action is refreshed on the same terms as any other existing game's.
-                        if (RefreshPlayAction(adoptedGame, previous, out var applied))
+                        bool changed = RefreshPlayAction(adoptedGame, previous, out var applied);
+                        changed |= MoveToCurrentPlatform(adoptedGame);
+                        if (changed)
                             SaveOwnWrite(adoptedGame);
 
                         SaveGameData(ROM, previous, previousJson, applied);
@@ -249,7 +267,7 @@ namespace RomM.Games
 
             metadata.Source = _plugin.Source;
             metadata.GameId = $"{ROM.Id}:{ROM.SHA1}";
-            metadata.Platforms = new HashSet<MetadataProperty> { new MetadataNameProperty(_mapping.RomMPlatform.PlayniteName ?? "") };
+            metadata.Platforms = new HashSet<MetadataProperty> { _platformProperty };
             metadata.Favorite = _favourites.Exists(f => f == ROM.Id);
             metadata.CompletionStatus = completionStatusProperty;
             metadata.Roms = new List<GameRom> { new GameRom(ROM.FileNameNoExt, pathToGame) };
@@ -327,7 +345,7 @@ namespace RomM.Games
             {
                 var newId = $"{ROM.Id}:{ROM.SHA1}";
                 oldgame.GameId = newId;
-                oldgame.PlatformIds = new List<Guid> { _plugin.Playnite.Database.Platforms.First(x => x.Name == _mapping.RomMPlatform.PlayniteName).Id };
+                oldgame.PlatformIds = new List<Guid> { _platform.Id };
                 _plugin.Playnite.Database.Games.Update(oldgame);
 
                 // Keep indexes consistent so the already-imported check finds the just-migrated game.
@@ -359,6 +377,20 @@ namespace RomM.Games
 
             adopted = null;
             return false;
+        }
+
+        // Moves a game imported by an earlier version off _outdatedPlatform; returns whether it was on
+        // it. A platform the user picked for the game themselves is left alone.
+        private bool MoveToCurrentPlatform(Game game)
+        {
+            if (_outdatedPlatform == null || game.PlatformIds?.Contains(_outdatedPlatform.Id) != true)
+                return false;
+
+            game.PlatformIds = game.PlatformIds
+                .Select(id => id == _outdatedPlatform.Id ? _platform.Id : id)
+                .Distinct()
+                .ToList();
+            return true;
         }
 
         private MainSibling CheckForMainSibling(RomMRom ROM)

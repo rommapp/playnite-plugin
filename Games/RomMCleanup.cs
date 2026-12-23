@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Playnite.SDK.Models;
@@ -14,12 +15,15 @@ namespace RomM.Games
         private readonly RomM _plugin;
         private readonly LibraryImportGamesArgs _args;
         private readonly EmulatorMapping _mapping;
+        private readonly List<Guid> _platformIds;
 
-        public RomMCleanup(RomM plugin, LibraryImportGamesArgs args, EmulatorMapping mapping)
+        /// <param name="platformIds">The Playnite platforms the mapping's games may be on.</param>
+        public RomMCleanup(RomM plugin, LibraryImportGamesArgs args, EmulatorMapping mapping, List<Guid> platformIds)
         {
             _plugin = plugin;
             _args = args;
             _mapping = mapping;
+            _platformIds = platformIds;
         }
 
         /// <param name="importedGameIds">Every game id the update saw, across all mappings.</param>
@@ -28,10 +32,13 @@ namespace RomM.Games
         {
             var platformName = _mapping.RomMPlatform.PlayniteName;
 
-            // A same-named platform this update did not import, because its mapping is disabled or its
-            // games could not be fetched.
+            var playnitePlatforms = _plugin.Playnite.Emulation.Platforms;
+
+            // A platform filed under the same Playnite one that this update did not import, because its
+            // mapping is disabled or its games could not be fetched.
             int? skippedPlatformId = _plugin.Settings.Mappings
-                .FirstOrDefault(m => m.HasRomMPlatform && !importedPlatformIds.Contains(m.RomMPlatformId) && SharesPlatform(m))
+                .FirstOrDefault(m => m.HasRomMPlatform && !importedPlatformIds.Contains(m.RomMPlatformId) &&
+                    RomMPlatformMatcher.SharePlatform(m.RomMPlatform, _mapping.RomMPlatform, playnitePlatforms))
                 ?.RomMPlatformId;
 
             var platformByMapping = _plugin.Settings.Mappings
@@ -64,10 +71,7 @@ namespace RomM.Games
             _plugin.Logger.Info($"[Importer] Finished removing not found games for {platformName}");
         }
 
-        private bool SharesPlatform(EmulatorMapping other)
-            => other.RomMPlatform.PlayniteName == _mapping.RomMPlatform.PlayniteName;
-
         private bool IsOnPlatform(Game game)
-            => game.Platforms != null && game.Platforms.Any(p => p.Name == _mapping.RomMPlatform.PlayniteName);
+            => game.PlatformIds != null && game.PlatformIds.Any(_platformIds.Contains);
     }
 }

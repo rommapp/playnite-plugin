@@ -113,7 +113,7 @@ namespace RomM.Games
                 RomMImport newImport = new RomMImport(_plugin, args, mapping, romMROMs, favorites);
                 games.AddRange(newImport.ProcessData(importedGameIds));
                 importedPlatformIds.Add(mapping.RomMPlatformId);
-                cleanups.Add(new RomMCleanup(_plugin, args, mapping));
+                cleanups.Add(new RomMCleanup(_plugin, args, mapping, newImport.PlatformIds));
             }
 
             if (!_plugin.Settings.KeepDeletedGames)
