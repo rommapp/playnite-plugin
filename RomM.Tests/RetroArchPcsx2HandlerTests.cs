@@ -304,6 +304,117 @@ namespace RomM.Tests
             Assert.False(File.Exists(Path.Combine(baseDir, "saves", "LRPS2", "Game.ps2")));
         }
 
+        // The .info file can name a core differently from the library name RetroArch files its options
+        // under. A leftover save folder with the .info spelling must not win over the options.
+        [Fact]
+        public void Prefers_the_only_options_folder_over_a_leftover_folder_named_like_the_info_file()
+        {
+            var baseDir = CreateInstall("disabled");
+            Directory.CreateDirectory(Path.Combine(baseDir, "saves", "LRPS2"));
+
+            var infoFolder = Path.Combine(baseDir, "info");
+            Directory.CreateDirectory(infoFolder);
+            File.WriteAllText(Path.Combine(infoFolder, "pcsx2_libretro.info"), "corename = \"LRPS2\"\n");
+
+            var target = new RetroArchSaveHandler().ResolveTarget(Request(baseDir));
+
+            Assert.NotNull(target);
+            target.ApplyDownload(Encoding.ASCII.GetBytes("abc"), null);
+
+            Assert.True(File.Exists(Path.Combine(baseDir, "saves", "ParaLLEl PS2", "Game.ps2")));
+            Assert.False(File.Exists(Path.Combine(baseDir, "saves", "LRPS2", "Game.ps2")));
+        }
+
+        // RetroArch also loads options saved for a whole content folder, after the game's own file
+        // and instead of the core's.
+        [Fact]
+        public void Reads_the_content_folder_option_over_the_core_option()
+        {
+            var baseDir = CreateInstall("disabled");
+            File.WriteAllText(Path.Combine(baseDir, "config", "ParaLLEl PS2", "ps2.opt"),
+                "pcsx2_shared_memory_cards = \"enabled\"\n");
+
+            var request = Request(baseDir);
+            request.ContentPath = Path.Combine(baseDir, "roms", "ps2", "Game.iso");
+
+            Assert.Null(new RetroArchSaveHandler().ResolveTarget(request));
+            Assert.Contains("Shared Memory Cards", request.FailureReason);
+        }
+
+        [Fact]
+        public void Reads_the_hardcore_setting_from_a_content_folder_override()
+        {
+            var baseDir = CreateInstall("disabled");
+            File.WriteAllText(Path.Combine(baseDir, "config", "ParaLLEl PS2", "ps2.cfg"),
+                "cheevos_hardcore_mode_enable = \"false\"\n");
+            var cfg = RetroArchConfig.Parse(
+                "cheevos_enable = \"true\"\ncheevos_hardcore_mode_enable = \"true\"\n");
+
+            Assert.False(RetroArchSaveHandler.IsRetroArchHardcoreEnabled(cfg, baseDir, "ParaLLEl PS2", "Game", "ps2"));
+            Assert.True(RetroArchSaveHandler.IsRetroArchHardcoreEnabled(cfg, baseDir, "ParaLLEl PS2", "Game", "other"));
+        }
+
+        // The core shares its cards by default, so an install that never saved the option is on
+        // shared cards and would not read a per-game one.
+        [Fact]
+        public void Refuses_to_sync_when_the_shared_card_option_was_never_saved()
+        {
+            var baseDir = CreateInstall("disabled");
+            File.WriteAllText(Path.Combine(baseDir, "config", "ParaLLEl PS2", "ParaLLEl PS2.opt"),
+                "pcsx2_renderer = \"Auto\"\n");
+
+            // RetroArch ignores the global file once a per-core one exists.
+            File.WriteAllText(Path.Combine(baseDir, "retroarch-core-options.cfg"),
+                "pcsx2_shared_memory_cards = \"disabled\"\n");
+
+            var request = Request(baseDir);
+
+            Assert.Null(new RetroArchSaveHandler().ResolveTarget(request));
+            Assert.Contains("Shared Memory Cards", request.FailureReason);
+        }
+
+        [Fact]
+        public void Reads_options_from_the_configured_config_directory()
+        {
+            var baseDir = CreateInstall("disabled");
+            var configDirectory = Path_("my configs");
+            Directory.CreateDirectory(Path.Combine(configDirectory, "ParaLLEl PS2"));
+            File.WriteAllText(Path.Combine(configDirectory, "ParaLLEl PS2", "ParaLLEl PS2.opt"),
+                "pcsx2_shared_memory_cards = \"enabled\"\n");
+            File.AppendAllText(Path.Combine(baseDir, "retroarch.cfg"),
+                "rgui_config_directory = \"" + configDirectory + "\"\n");
+
+            var request = Request(baseDir);
+
+            Assert.Null(new RetroArchSaveHandler().ResolveTarget(request));
+            Assert.Contains("Shared Memory Cards", request.FailureReason);
+        }
+
+        [Fact]
+        public void Reads_only_the_global_options_when_retroarch_is_set_to_use_them()
+        {
+            var baseDir = CreateInstall("disabled");
+            File.WriteAllText(Path.Combine(baseDir, "retroarch-core-options.cfg"),
+                "pcsx2_shared_memory_cards = \"enabled\"\n");
+            File.AppendAllText(Path.Combine(baseDir, "retroarch.cfg"), "global_core_options = \"true\"\n");
+
+            var request = Request(baseDir);
+
+            Assert.Null(new RetroArchSaveHandler().ResolveTarget(request));
+            Assert.Contains("Shared Memory Cards", request.FailureReason);
+        }
+
+        [Fact]
+        public void Ignores_a_game_specific_option_file_when_retroarch_does()
+        {
+            var baseDir = CreateInstall("enabled");
+            File.WriteAllText(Path.Combine(baseDir, "config", "ParaLLEl PS2", "Game.opt"),
+                "pcsx2_shared_memory_cards = \"disabled\"\n");
+            File.AppendAllText(Path.Combine(baseDir, "retroarch.cfg"), "game_specific_options = \"false\"\n");
+
+            Assert.Null(new RetroArchSaveHandler().ResolveTarget(Request(baseDir)));
+        }
+
         // With options for more than one PS2 build and nothing tying either to the launched core,
         // writing into either folder can leave the running core without the save. Refuse with an
         // explanation instead of following the newest file.

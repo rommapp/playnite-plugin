@@ -151,6 +151,15 @@ namespace RomM.Saves.Handlers
             return saveDir;
         }
 
+        /// <summary>
+        /// A path setting such as rgui_config_directory with RetroArch's tokens expanded, or null
+        /// when it is unset or left on its default.
+        /// </summary>
+        public static string ResolvePathSetting(IDictionary<string, string> cfg, string key, string retroArchBaseDir)
+        {
+            return ExpandPath(GetValue(cfg, key), retroArchBaseDir);
+        }
+
         private static string GetValue(IDictionary<string, string> cfg, string key)
         {
             return cfg != null && cfg.TryGetValue(key, out var v) ? v : null;

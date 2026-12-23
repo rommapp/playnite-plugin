@@ -58,7 +58,7 @@ namespace RomM.Saves
                     Directory.CreateDirectory(directory);
 
                 var updatedAtUtc = File.GetLastWriteTimeUtc(_readPath);
-                File.Copy(_readPath, _writePath, overwrite: false);
+                ReplaceCard(temporaryPath => File.Copy(_readPath, temporaryPath, overwrite: true));
 
                 try
                 {
@@ -70,6 +70,33 @@ namespace RomM.Saves
                 }
 
                 _readPath = _writePath;
+            }
+        }
+
+        /// <summary>
+        /// Puts a new card at the configured path only once it is completely written. A card cut
+        /// short by a full disk or a crash would look like the newest save and be uploaded over the
+        /// good one.
+        /// </summary>
+        private void ReplaceCard(Action<string> writeCard)
+        {
+            // Short, so a long ROM name does not push the path past Windows' limit. Only one sync runs
+            // per ROM, so a file already there is a leftover and is overwritten.
+            var temporaryPath = _writePath + ".tmp";
+
+            try
+            {
+                writeCard(temporaryPath);
+
+                if (File.Exists(_writePath))
+                    File.Replace(temporaryPath, _writePath, null, ignoreMetadataErrors: true);
+                else
+                    File.Move(temporaryPath, _writePath);
+            }
+            catch
+            {
+                try { File.Delete(temporaryPath); } catch { }
+                throw;
             }
         }
 
@@ -99,6 +126,14 @@ namespace RomM.Saves
             ? Pcsx2MemoryCard.Md5HexWithTrailer(_readPath)
             : Pcsx2MemoryCard.Md5HexWithoutTrailer(_readPath);
 
+        // A .srm or a zipped folder card in the same slot would destroy the card if it were written
+        // over it. An operation without a name says nothing either way, so it is not refused.
+        public override bool IsCompatibleWith(string serverFileName)
+        {
+            return string.IsNullOrEmpty(serverFileName) ||
+                   serverFileName.EndsWith(Pcsx2MemoryCard.SaveExtension, StringComparison.OrdinalIgnoreCase);
+        }
+
         public override PreparedUpload PrepareUpload()
         {
             var card = Pcsx2MemoryCard.StripTrailer(File.ReadAllBytes(_readPath));
@@ -122,7 +157,7 @@ namespace RomM.Saves
             if (!string.IsNullOrEmpty(directory))
                 Directory.CreateDirectory(directory);
 
-            File.WriteAllBytes(_writePath, card);
+            ReplaceCard(temporaryPath => File.WriteAllBytes(temporaryPath, card));
 
             if (serverUpdatedAtUtc.HasValue)
                 File.SetLastWriteTimeUtc(_writePath, serverUpdatedAtUtc.Value.ToUniversalTime());

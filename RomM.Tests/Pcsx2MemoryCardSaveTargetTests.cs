@@ -41,6 +41,34 @@ namespace RomM.Tests
             Assert.Equal("retroarch", target.EmulatorTag);
         }
 
+        // The card is written beside its final path first, so nothing may be left there afterwards.
+        [Fact]
+        public void Replaces_an_existing_card_without_leaving_other_files_behind()
+        {
+            var path = Path_("Game.ps2");
+            File.WriteAllBytes(path, Encoding.ASCII.GetBytes("old"));
+
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", path, null);
+            target.ApplyDownload(Encoding.ASCII.GetBytes("new"), null);
+
+            Assert.Equal(Encoding.ASCII.GetBytes("new"), File.ReadAllBytes(path));
+            Assert.Equal(new[] { path }, Directory.GetFiles(_dir));
+        }
+
+        // RomM pairs saves on rom and slot alone, so it can offer another emulator's save here.
+        [Theory]
+        [InlineData("Game [2026-12-14_01-57-49].ps2", true)]
+        [InlineData("Game.PS2", true)]
+        [InlineData(null, true)]
+        [InlineData("Game.srm", false)]
+        [InlineData("Game.ps2.zip", false)]
+        public void Only_accepts_server_saves_that_are_raw_cards(string serverFileName, bool expected)
+        {
+            var target = new Pcsx2MemoryCardSaveTarget("retroarch", Path_("Game.ps2"), null);
+
+            Assert.Equal(expected, target.IsCompatibleWith(serverFileName));
+        }
+
         // The server stores card + trailer, so negotiate has to see that size or it compares our
         // state against a file that is 28 bytes longer and concludes the save changed.
         [Fact]

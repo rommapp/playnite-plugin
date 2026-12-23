@@ -53,6 +53,29 @@ namespace RomM.Tests
             Assert.Equal(68, selected.Id);
         }
 
+        [Fact]
+        public void Reads_a_timestamp_without_a_zone_as_utc()
+        {
+            const string json = "[{\"id\":68,\"rom_id\":6092,\"updated_at\":\"2026-12-14T01:57:49\"}]";
+            var settings = new JsonSerializerSettings { DateTimeZoneHandling = DateTimeZoneHandling.Utc };
+
+            var save = Assert.Single(RomMSaveRecovery.ParseSaveList(json, settings));
+
+            Assert.Equal(DateTimeKind.Utc, save.UpdatedAt.Kind);
+            Assert.Equal(new DateTime(2026, 12, 14, 1, 57, 49, DateTimeKind.Utc), save.UpdatedAt);
+        }
+
+        [Fact]
+        public void Leaves_a_save_alone_when_this_device_stopped_tracking_it()
+        {
+            const string json = "[{\"id\":68,\"rom_id\":6092,\"file_name\":\"Game.ps2\",\"file_extension\":\"ps2\",\"slot\":\"autosave\",\"emulator\":\"retroarch\",\"updated_at\":\"2026-12-14T01:57:49+00:00\",\"device_syncs\":[{\"device_id\":\"this-pc\",\"is_untracked\":true},{\"device_id\":\"other-pc\",\"is_untracked\":false}]}]";
+
+            var saves = RomMSaveRecovery.ParseSaveList(json);
+
+            Assert.Null(RomMSaveRecovery.FindLatestPcsx2Save(saves, 6092, "autosave", "this-pc"));
+            Assert.NotNull(RomMSaveRecovery.FindLatestPcsx2Save(saves, 6092, "autosave", "other-pc"));
+        }
+
         private static RomMSaveRecord Save(
             int id,
             int romId,

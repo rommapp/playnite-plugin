@@ -135,6 +135,19 @@ namespace RomM.Models.RomM.Save
 
         [JsonProperty("missing_from_fs")]
         public bool MissingFromFileSystem { get; set; }
+
+        /// <summary>Each device's sync state for this save. Only sent when the request names a device.</summary>
+        [JsonProperty("device_syncs")]
+        public List<RomMDeviceSync> DeviceSyncs { get; set; }
+    }
+
+    public class RomMDeviceSync
+    {
+        [JsonProperty("device_id")]
+        public string DeviceId { get; set; }
+
+        [JsonProperty("is_untracked")]
+        public bool IsUntracked { get; set; }
     }
 
     public class RomMSaveListResponse
@@ -151,7 +164,13 @@ namespace RomM.Models.RomM.Save
             if (string.IsNullOrWhiteSpace(json))
                 return new List<RomMSaveRecord>();
 
-            var token = JToken.Parse(json);
+            // Dates stay strings here so the serializer settings decide their zone. JToken.Parse
+            // would turn a timestamp without one into an unspecified date first, which is later
+            // read as local time.
+            JToken token;
+            using (var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None })
+                token = JToken.ReadFrom(reader);
+
             if (token.Type == JTokenType.Array)
                 return token.ToObject<List<RomMSaveRecord>>(JsonSerializer.Create(settings)) ?? new List<RomMSaveRecord>();
 
@@ -168,13 +187,16 @@ namespace RomM.Models.RomM.Save
         /// <summary>
         /// Selects the newest compatible Argosy/RetroArch PS2 autosave for a ROM. Other emulator
         /// formats are deliberately excluded because they cannot be written as a raw .ps2 card.
+        /// Null when <paramref name="deviceId"/> stopped tracking that save: downloading it would
+        /// start tracking it again.
         /// </summary>
-        internal static RomMSaveRecord FindLatestPcsx2Save(IEnumerable<RomMSaveRecord> saves, int romId, string slot)
+        internal static RomMSaveRecord FindLatestPcsx2Save(
+            IEnumerable<RomMSaveRecord> saves, int romId, string slot, string deviceId = null)
         {
             if (saves == null)
                 return null;
 
-            return saves
+            var latest = saves
                 .Where(save => save != null &&
                                save.RomId == romId &&
                                !save.MissingFromFileSystem &&
@@ -188,6 +210,12 @@ namespace RomM.Models.RomM.Save
                 .OrderByDescending(save => save.UpdatedAt)
                 .ThenByDescending(save => save.Id)
                 .FirstOrDefault();
+
+            var untracked = latest?.DeviceSyncs != null &&
+                            latest.DeviceSyncs.Any(sync => sync != null && sync.IsUntracked &&
+                                                           string.Equals(sync.DeviceId, deviceId, StringComparison.Ordinal));
+
+            return untracked ? null : latest;
         }
     }
 
