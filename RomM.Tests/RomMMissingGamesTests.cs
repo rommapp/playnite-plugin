@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using RomM.Games;
+using RomM.Models.RomM.Rom;
 using Xunit;
 
 namespace RomM.Tests
@@ -24,6 +25,16 @@ namespace RomM.Tests
         public void Game_of_another_platform_with_the_same_name_is_kept()
         {
             Assert.False(RomMMissingGames.ShouldRemove("2:bbb", Imported, () => 11, 10));
+        }
+
+        [Fact]
+        public void Data_file_describes_only_the_roms_it_lists()
+        {
+            var data = new RomMRomLocal { ROMVersions = new List<RomMRevision> { new RomMRevision { Id = 7 } } };
+
+            Assert.True(RomMMissingGames.Describes(data, "7:aaa"));
+            Assert.False(RomMMissingGames.Describes(data, "8:aaa"));
+            Assert.False(RomMMissingGames.Describes(null, "7:aaa"));
         }
 
         [Fact]

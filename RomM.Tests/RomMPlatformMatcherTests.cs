@@ -53,6 +53,18 @@ namespace RomM.Tests
         }
 
         [Fact]
+        public void Platforms_are_shared_by_match_or_else_by_name()
+        {
+            RomMPlatform Platform(string name, ulong igdbId) => new RomMPlatform { Name = name, IgdbId = igdbId };
+            bool Shared(RomMPlatform a, RomMPlatform b) => RomMPlatformMatcher.SharePlatform(a, b, PlaynitePlatforms);
+
+            Assert.True(Shared(Platform("Wii", 5), Platform("Nintendo Wii", 5)));
+            Assert.True(Shared(Platform("Satellaview", 306), Platform("Satellaview", 306)));
+            Assert.False(Shared(Platform("Wii", 5), Platform("Wii U", 41)));
+            Assert.False(Shared(Platform("Wii", 5), Platform("Satellaview", 306)));
+        }
+
+        [Fact]
         public void Property_is_the_playnite_platform_or_else_romms_name()
         {
             var wii = RomMPlatformMatcher.ToProperty(new RomMPlatform { Name = "Wii", IgdbId = 5 }, PlaynitePlatforms);

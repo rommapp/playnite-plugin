@@ -33,6 +33,16 @@ namespace RomM.Games
                 && string.Equals(p.Name, platform.Name, StringComparison.OrdinalIgnoreCase));
         }
 
+        /// <summary>Whether games of both RomM platforms end up on the same Playnite platform.</summary>
+        public static bool SharePlatform(RomMPlatform left, RomMPlatform right, IEnumerable<EmulatedPlatform> playnitePlatforms)
+        {
+            var leftMatch = Match(left, playnitePlatforms);
+            var rightMatch = Match(right, playnitePlatforms);
+            return leftMatch == null && rightMatch == null
+                ? left?.PlayniteName == right?.PlayniteName
+                : leftMatch?.Id == rightMatch?.Id;
+        }
+
         /// <summary>What to hand Playnite so it files a game under the right platform.</summary>
         public static MetadataProperty ToProperty(RomMPlatform platform, IEnumerable<EmulatedPlatform> playnitePlatforms)
         {

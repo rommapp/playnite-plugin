@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using RomM.Models.RomM.Rom;
 
 namespace RomM.Games
 {
@@ -23,5 +25,10 @@ namespace RomM.Games
             var owner = ownerPlatformId();
             return owner == null || owner == platformId;
         }
+
+        /// <summary>Whether a data file was written for this game, not for an identical ROM.</summary>
+        public static bool Describes(RomMRomLocal data, string gameId)
+            => RomMGameId.TryParse(gameId, out int romMId, out string _)
+               && data?.ROMVersions?.Any(v => v.Id == romMId) == true;
     }
 }

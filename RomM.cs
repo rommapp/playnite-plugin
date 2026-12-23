@@ -165,10 +165,13 @@ namespace RomM
                     var gameName = rom.Name;
                     var platformSpecId = RomMPlatformMatcher.Match(mapping.RomMPlatform, Playnite.Emulation.Platforms)?.Id;
 
-                    var game = Playnite.Database.Games.FirstOrDefault(g => g.Source.Name == SourceName.ToString() &&
-                                                                           g.Platforms.Any(p => p.Name == mapping.RomMPlatform.PlayniteName ||
-                                                                                                (platformSpecId != null && p.SpecificationId == platformSpecId)) &&
-                                                                           g.Name == gameName);
+                    // By RomM id first: same-named games can share a Playnite platform. A ROM merged
+                    // into another version's entry has no game of its own and is found by name.
+                    var game = Playnite.Database.Games.FirstOrDefault(g => g.PluginId == Id &&
+                                                                           RomMGameId.TryParse(g.GameId, out int id, out _) && id == rom.Id)
+                               ?? Playnite.Database.Games.FirstOrDefault(g => g.PluginId == Id && g.Name == gameName &&
+                                                                              g.Platforms?.Any(p => p.Name == mapping.RomMPlatform.PlayniteName ||
+                                                                                                    (platformSpecId != null && p.SpecificationId == platformSpecId)) == true);
 
                     if (game == null)
                     {
