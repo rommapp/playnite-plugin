@@ -55,6 +55,10 @@ public class RomMPlatform : IEquatable<RomMPlatform>
         [JsonIgnore]
         public string PlayniteName => string.IsNullOrWhiteSpace(DisplayName) ? Name : DisplayName;
 
+        /// <summary>Whether the user renamed the platform in RomM.</summary>
+        [JsonIgnore]
+        public bool HasCustomName => !string.IsNullOrWhiteSpace(DisplayName) && DisplayName != Name;
+
         [JsonProperty("rom_count")]
         public int RomCount { get; set; }
 

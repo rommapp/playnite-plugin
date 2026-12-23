@@ -163,9 +163,11 @@ namespace RomM
                 if (mapping.RomMPlatform.IgdbId.ToString() == platformIgdbId)
                 {
                     var gameName = rom.Name;
+                    var platformSpecId = RomMPlatformMatcher.Match(mapping.RomMPlatform, Playnite.Emulation.Platforms)?.Id;
 
                     var game = Playnite.Database.Games.FirstOrDefault(g => g.Source.Name == SourceName.ToString() &&
-                                                                           g.Platforms.Any(p => p.Name == mapping.RomMPlatform.PlayniteName) &&
+                                                                           g.Platforms.Any(p => p.Name == mapping.RomMPlatform.PlayniteName ||
+                                                                                                (platformSpecId != null && p.SpecificationId == platformSpecId)) &&
                                                                            g.Name == gameName);
 
                     if (game == null)
