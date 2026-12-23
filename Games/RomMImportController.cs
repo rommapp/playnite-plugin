@@ -13,6 +13,7 @@ using System.Collections.Specialized;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
 
@@ -112,7 +113,7 @@ namespace RomM.Games
             return games;
         }
 
-        private static async Task<HttpResponseMessage> GetAsyncWithParams(string baseUrl, NameValueCollection queryParams)
+        private static async Task<HttpResponseMessage> GetAsyncWithParams(string baseUrl, NameValueCollection queryParams, CancellationToken ct)
         {
             var uriBuilder = new UriBuilder(baseUrl);
             var query = HttpUtility.ParseQueryString(uriBuilder.Query);
@@ -124,7 +125,8 @@ namespace RomM.Games
 
             uriBuilder.Query = query.ToString();
 
-            return await HttpClientSingleton.Instance.GetAsync(uriBuilder.Uri);
+            return await RomMRetry.SendAsync(
+                token => HttpClientSingleton.Instance.GetAsync(uriBuilder.Uri, token), RomMRetry.DefaultDelays, ct).ConfigureAwait(false);
         }
 
         private string BuildROMUrl()
@@ -150,6 +152,8 @@ namespace RomM.Games
             }
         }
         
+        // Every ROM on the platform, or null when the list could not be fetched in full. A partial list
+        // must never reach the importer: it removes the games it was not given.
         private List<RomMRom> DownloadROMData(LibraryImportGamesArgs args, string url, RomMPlatform platform)
         {
             Logger.Info($"[Import Controller] Starting to fetch games for {platform.Name}.");
@@ -163,7 +167,7 @@ namespace RomM.Games
             while (hasMoreData)
             {
                 if (args.CancelToken.IsCancellationRequested)
-                    break;
+                    return null;
 
                 NameValueCollection queryParams = new NameValueCollection
                     {
@@ -179,8 +183,7 @@ namespace RomM.Games
 
                 try
                 {
-                    HttpResponseMessage response = GetAsyncWithParams(url, queryParams).GetAwaiter().GetResult();
-                    response.EnsureSuccessStatusCode();
+                    HttpResponseMessage response = GetAsyncWithParams(url, queryParams, args.CancelToken).GetAwaiter().GetResult();
 
                     Logger.Info($"[Import Controller] Parsing response for {platform.Name} batch {offset / pageSize + 1}.");
 
@@ -206,8 +209,17 @@ namespace RomM.Games
                 }
                 catch (HttpRequestException e)
                 {
-                    Logger.Error($"[Import Controller] Request exception: {e.Message}");
-                    hasMoreData = false;
+                    Logger.Error(e, $"[Import Controller] Failed to fetch batch {offset / pageSize + 1} for {platform.Name}.");
+                    _plugin.Playnite.Notifications.Add(
+                        $"{_plugin.Id}-fetch-failed-{platform.Id}",
+                        $"Could not fetch all {platform.PlayniteName} games from RomM, so the platform was skipped: {e.Message}",
+                        NotificationType.Error);
+                    return null;
+                }
+                catch (OperationCanceledException)
+                {
+                    Logger.Info($"[Import Controller] Import cancelled while fetching games for {platform.Name}.");
+                    return null;
                 }
             }
 

@@ -47,6 +47,7 @@
     <Compile Include="..\Games\RomMMetadataMapper.cs" Link="Linked\Games\RomMMetadataMapper.cs" />
     <Compile Include="..\Games\RomMServerVersion.cs" Link="Linked\Games\RomMServerVersion.cs" />
     <Compile Include="..\Games\RomMRomQuery.cs" Link="Linked\Games\RomMRomQuery.cs" />
+    <Compile Include="..\Games\RomMRetry.cs" Link="Linked\Games\RomMRetry.cs" />
     <Compile Include="..\Games\RomMUrl.cs" Link="Linked\Games\RomMUrl.cs" />
     <Compile Include="..\Games\RomMRevisionFactory.cs" Link="Linked\Games\RomMRevisionFactory.cs" />
     <Compile Include="..\Games\RomMInstallPaths.cs" Link="Linked\Games\RomMInstallPaths.cs" />
