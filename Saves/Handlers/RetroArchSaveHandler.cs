@@ -602,7 +602,7 @@ namespace RomM.Saves.Handlers
         private static readonly string[] Pcsx2CoreNames =
         {
             // "ParaLLEl PS2" normalises to the same string as "parallel-ps2".
-            "pcsx2", "lrps2", "parallelps2", "parallellps2", "pcsx2libretro", "lrps2libretro",
+            "pcsx2", "lrps2", "parallelps2", "pcsx2libretro", "lrps2libretro",
         };
 
         /// <summary>
