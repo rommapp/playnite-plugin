@@ -13,6 +13,7 @@ using System.Collections.Specialized;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
 
@@ -127,7 +128,7 @@ namespace RomM.Games
             return games;
         }
 
-        private static async Task<HttpResponseMessage> GetAsyncWithParams(string baseUrl, NameValueCollection queryParams)
+        private static async Task<HttpResponseMessage> GetAsyncWithParams(string baseUrl, NameValueCollection queryParams, CancellationToken ct)
         {
             var uriBuilder = new UriBuilder(baseUrl);
             var query = HttpUtility.ParseQueryString(uriBuilder.Query);
@@ -139,7 +140,8 @@ namespace RomM.Games
 
             uriBuilder.Query = query.ToString();
 
-            return await HttpClientSingleton.Instance.GetAsync(uriBuilder.Uri);
+            return await RomMRetry.SendAsync(
+                token => HttpClientSingleton.Instance.GetAsync(uriBuilder.Uri, token), RomMRetry.DefaultDelays, ct).ConfigureAwait(false);
         }
 
         private string BuildROMUrl()
@@ -165,68 +167,65 @@ namespace RomM.Games
             }
         }
         
+        // Every ROM on the platform, or null when the list could not be fetched in full. A partial list
+        // must never reach the importer: it removes the games it was not given.
         private List<RomMRom> DownloadROMData(LibraryImportGamesArgs args, string url, RomMPlatform platform)
         {
             Logger.Info($"[Import Controller] Starting to fetch games for {platform.Name}.");
 
             const int pageSize = 50;
-            int offset = 0;
-            bool hasMoreData = true;
-            var romData = new List<RomMRom>();
-
-            // Download data from RomM server
-            while (hasMoreData)
+            int batch = 0;
+            try
             {
-                if (args.CancelToken.IsCancellationRequested)
-                    break;
-
-                NameValueCollection queryParams = new NameValueCollection
-                    {
-                        { "platform_ids", platform.Id.ToString() },
-                        { "genres_logic", "none" },
-                        { "order_by", "name" },
-                        { "order_dir", "asc" },
-                        { "with_files", "true" },
-                        { "with_siblings", "true" },
-                        { "limit", pageSize.ToString() },
-                        { "offset", offset.ToString() },
-                    };
-
-                try
+                return RomMRomPager.FetchAll(offset =>
                 {
-                    HttpResponseMessage response = GetAsyncWithParams(url, queryParams).GetAwaiter().GetResult();
-                    response.EnsureSuccessStatusCode();
-
-                    Logger.Info($"[Import Controller] Parsing response for {platform.Name} batch {offset / pageSize + 1}.");
-
-                    Stream body = response.Content.ReadAsStreamAsync().GetAwaiter().GetResult();
-                    List<RomMRom> roms;
-                    using (StreamReader reader = new StreamReader(body))
-                    {
-                        var jsonResponse = JObject.Parse(reader.ReadToEnd());
-                        roms = jsonResponse["items"].ToObject<List<RomMRom>>();
-                    }
-
-                    Logger.Info($"[Import Controller] Parsed {roms.Count} roms for batch {offset / pageSize + 1}.");
-                    romData.AddRange(roms);
-
-                    if (roms.Count < pageSize)
-                    {
-                        Logger.Info($"[Import Controller] Received less than {pageSize} roms for {platform.Name}, assuming no more games.");
-                        hasMoreData = false;
-                        break;
-                    }
-
-                    offset += pageSize;
-                }
-                catch (HttpRequestException e)
-                {
-                    Logger.Error($"[Import Controller] Request exception: {e.Message}");
-                    hasMoreData = false;
-                }
+                    batch = offset / pageSize + 1;
+                    return FetchROMPage(args, url, platform, offset, pageSize);
+                }, pageSize, args.CancelToken);
             }
+            catch (HttpRequestException e)
+            {
+                Logger.Error(e, $"[Import Controller] Failed to fetch batch {batch} for {platform.Name}.");
+                _plugin.Playnite.Notifications.Add(
+                    $"{_plugin.Id}-fetch-failed-{platform.Id}",
+                    $"Could not fetch all {platform.PlayniteName} games from RomM, so the platform was skipped: {e.Message}",
+                    NotificationType.Error);
+                return null;
+            }
+            catch (OperationCanceledException)
+            {
+                Logger.Info($"[Import Controller] Import cancelled while fetching games for {platform.Name}.");
+                return null;
+            }
+        }
 
-            return romData;
+        private List<RomMRom> FetchROMPage(LibraryImportGamesArgs args, string url, RomMPlatform platform, int offset, int pageSize)
+        {
+            int batch = offset / pageSize + 1;
+            NameValueCollection queryParams = new NameValueCollection
+                {
+                    { "platform_ids", platform.Id.ToString() },
+                    { "genres_logic", "none" },
+                    { "order_by", "name" },
+                    { "order_dir", "asc" },
+                    { "with_files", "true" },
+                    { "with_siblings", "true" },
+                    { "limit", pageSize.ToString() },
+                    { "offset", offset.ToString() },
+                };
+
+            HttpResponseMessage response = GetAsyncWithParams(url, queryParams, args.CancelToken).GetAwaiter().GetResult();
+
+            Logger.Info($"[Import Controller] Parsing response for {platform.Name} batch {batch}.");
+
+            Stream body = response.Content.ReadAsStreamAsync().GetAwaiter().GetResult();
+            using (StreamReader reader = new StreamReader(body))
+            {
+                var jsonResponse = JObject.Parse(reader.ReadToEnd());
+                var roms = jsonResponse["items"].ToObject<List<RomMRom>>();
+                Logger.Info($"[Import Controller] Parsed {roms.Count} roms for batch {batch}.");
+                return roms;
+            }
         }
     }
 
