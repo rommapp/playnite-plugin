@@ -113,7 +113,7 @@ namespace RomM.Games
 
                     // Otherwise, we assume extracted files are in installDir
                     var supported = GetEmulatorSupportedFileTypes(_gameData);
-                    var actualRomFiles = GetRomFiles(installDir, supported);
+                    var actualRomFiles = RomMRomFiles.Find(installDir, supported);
 
                     // Prefer .m3u if requested
                     var useM3u = _gameData.Mapping != null && _gameData.Mapping.UseM3U && supported.Any(x => x.ToLower() == "m3u");
@@ -180,32 +180,6 @@ namespace RomM.Games
             _romM.Playnite.Database.Games.Update(game);
 
             InvokeOnInstallationCancelled(new GameInstallationCancelledEventArgs());
-        }
-
-        private static string[] GetRomFiles(string installDir, List<string> supportedFileTypes)
-        {
-            // NOTE: this traversal check is weak; containment checks should be done via GetFullPath
-            // against a trusted root. Keeping your existing checks as-is for now.
-            if (installDir == null || installDir.Contains("../") || installDir.Contains(@"..\"))
-            {
-                throw new ArgumentException("Invalid file path");
-            }
-
-            if (supportedFileTypes == null || supportedFileTypes.Count == 0)
-            {
-                return Directory.GetFiles(installDir, "*", SearchOption.AllDirectories)
-                    .ToArray();
-            }
-
-            return supportedFileTypes.SelectMany(fileType =>
-            {
-                if (fileType == null || fileType.Contains("../") || fileType.Contains(@"..\"))
-                {
-                    throw new ArgumentException("Invalid file path");
-                }
-
-                return Directory.GetFiles(installDir, "*." + fileType, SearchOption.AllDirectories);
-            }).ToArray();
         }
 
         private static List<string> GetEmulatorSupportedFileTypes(GameInstallInfo info)
