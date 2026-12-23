@@ -371,6 +371,7 @@ namespace RomM.Games
                 Name = ROM.Name,
                 SHA1 = ROM.SHA1,
                 MappingID = _mapping.MappingId,
+                RomMPlatformID = _mapping.RomMPlatformId,
                 AppliedEmulatorID = applied.EmulatorId,
                 AppliedEmulatorProfileID = applied.ProfileId,
                 ROMVersions = new List<RomMRevision>()
