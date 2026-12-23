@@ -485,3 +485,6 @@ $RECYCLE.BIN/
 
 # Packed extension files
 packed/
+
+# Claude Code worktrees
+.claude/worktrees/
