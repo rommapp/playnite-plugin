@@ -80,7 +80,7 @@ namespace RomM.Games
             => RomMRevisionFactory.Build(rom, _plugin.Settings.RomMHost);
 
         // Main library import functions
-        // importedGameIds collects the id of every ROM seen, for RemoveMissingGames.
+        // importedGameIds collects the id of every ROM seen, for RomMCleanup.
         public List<Game> ProcessData(HashSet<string> importedGameIds)
         {
             var games = new List<Game>();
@@ -292,36 +292,6 @@ namespace RomM.Games
                 if (RomMGameId.TryParse(gameID, out int _, out string sha1))
                     _existingGamesBySha1.Remove(sha1);
             }
-        }
-
-        // Removes this platform's games that are no longer on the server. Only safe once every mapping
-        // has been imported: until then a game of a same-named platform looks missing.
-        public void RemoveMissingGames(HashSet<string> importedGameIds)
-        {
-            // Snapshot before mutating; removing while enumerating the live query is unsafe.
-            var gamesInDatabase = _plugin.Playnite.Database.Games.Where(g =>
-                        g.Source != null && g.Source.Name == _plugin.Source.ToString() &&
-                        g.Platforms != null && g.Platforms.Any(p => p.Name == _mapping.RomMPlatform.PlayniteName)
-                    ).ToList();
-
-            _plugin.Logger.Info($"[Importer] Starting to remove not found games for {_mapping.RomMPlatform.PlayniteName}.");
-
-            foreach (var game in gamesInDatabase)
-            {
-                if (_args.CancelToken.IsCancellationRequested)
-                    break;
-
-                if (!RomMMissingGames.ShouldRemove(game.GameId, importedGameIds,
-                                                   () => _plugin.MappingFor(game)?.RomMPlatformId, _mapping.RomMPlatformId))
-                {
-                    continue;
-                }
-
-                _plugin.Playnite.Database.Games.Remove(game.Id);
-                _plugin.Logger.Info($"[Importer] Removing {game.Name} - {game.Id} for {_mapping.RomMPlatform.PlayniteName}");
-            }
-
-            _plugin.Logger.Info($"[Importer] Finished removing not found games for {_mapping.RomMPlatform.PlayniteName}");
         }
 
         private bool UpdatedOldGameID(RomMRom ROM)
