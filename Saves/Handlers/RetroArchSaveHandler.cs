@@ -136,7 +136,6 @@ namespace RomM.Saves.Handlers
             var launchedFolder = FindLaunchedPcsx2CoreFolder(baseDir, request.Profile, infoDirectory);
             var coreFolder = ResolvePcsx2CoreFolder(configRoot, saveRoot, launchedFolder, configDirectory);
             var optionFolders = FindPcsx2OptionFolders(configRoot, configDirectory);
-            var coreFolders = FindPcsx2CoreFolders(configRoot, saveRoot, configDirectory);
             var sortingByCore = RetroArchConfig.SortsSaveFilesByCore(cfg);
             var optionsAreAmbiguous = coreFolder == null && optionFolders.Count > 1;
 
@@ -145,7 +144,9 @@ namespace RomM.Saves.Handlers
             // enabled in one of several core .opt files and sync a card the running core ignores.
             if (optionsAreAmbiguous || (sortingByCore && coreFolder == null))
             {
-                var ambiguousFolders = optionsAreAmbiguous ? optionFolders : coreFolders;
+                var ambiguousFolders = optionsAreAmbiguous
+                    ? optionFolders
+                    : FindPcsx2CoreFolders(configRoot, saveRoot, configDirectory);
                 if (ambiguousFolders.Count > 1)
                 {
                     request.FailureReason =
@@ -216,42 +217,33 @@ namespace RomM.Saves.Handlers
         /// <c>pcsx2_</c> keys. A profile name ("PCSX2") or a stale .info name ("LRPS2") would name
         /// the wrong folder, so the launched core's own .info is only used when the folder it names
         /// actually exists.
-        /// </summary>
-        internal static string ResolvePcsx2CoreFolder(string configRoot, string saveRoot)
-        {
-            return ResolvePcsx2CoreFolder(configRoot, saveRoot, null);
-        }
-
-        /// <summary>
-        /// Resolves the core folder with an optional name taken from the launched core's .info file.
-        /// An install that has been through more than one PS2 core build keeps several option and
-        /// save folders; picking the newest file would let a stale build decide the shared-card
-        /// guard and the download folder. The launched core wins, then a single remaining folder;
-        /// several unexplained folders are reported as ambiguous instead of guessed.
         ///
-        /// The .info name can differ from the runtime library name RetroArch files things under, so
-        /// a save folder that merely matches it does not outrank the only folder with core options.
+        /// <paramref name="launchedFolder"/> is that .info name, when one was found. An install that
+        /// has been through more than one PS2 core build keeps several option and save folders;
+        /// picking the newest file would let a stale build decide the shared-card guard and the
+        /// download folder. The launched core wins, then a single remaining folder; several
+        /// unexplained folders are reported as ambiguous instead of guessed.
         /// </summary>
         internal static string ResolvePcsx2CoreFolder(
-            string configRoot, string saveRoot, string launchedFolder, string configDirectory = null)
+            string configRoot, string saveRoot, string launchedFolder = null, string configDirectory = null)
         {
             var optionFolders = FindPcsx2OptionFolders(configRoot, configDirectory);
-            var saveFolders = FindPcsx2SaveFolders(saveRoot);
+            var candidates = optionFolders
+                .Concat(FindPcsx2SaveFolders(saveRoot))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
 
             if (!string.IsNullOrEmpty(launchedFolder))
             {
-                var evidence = optionFolders.Count == 1 ? optionFolders : optionFolders.Concat(saveFolders);
+                // The .info name can differ from the library name RetroArch files things under, so a
+                // save folder that merely matches it does not outrank the only folder with options.
+                var evidence = optionFolders.Count == 1 ? optionFolders : candidates;
                 var launched = evidence
                     .FirstOrDefault(f => string.Equals(f, launchedFolder, StringComparison.OrdinalIgnoreCase));
 
                 if (launched != null)
                     return launched;
             }
-
-            var candidates = optionFolders
-                .Concat(saveFolders)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
 
             if (candidates.Count == 0)
                 return null;
@@ -290,7 +282,7 @@ namespace RomM.Saves.Handlers
             {
                 folders.AddRange(Directory.EnumerateDirectories(saveRoot)
                     .Select(Path.GetFileName)
-                    .Where(IsPcsx2FolderName));
+                    .Where(IsPcsx2Core));
             }
             catch
             {
@@ -311,10 +303,7 @@ namespace RomM.Saves.Handlers
         internal static bool IsPcsx2Core(string coreName)
         {
             var normalized = NormalizeCoreName(coreName);
-            if (string.IsNullOrEmpty(normalized))
-                return false;
-
-            return Pcsx2CoreNames.Any(n => string.Equals(n, normalized, StringComparison.Ordinal));
+            return !string.IsNullOrEmpty(normalized) && Pcsx2CoreNames.Contains(normalized);
         }
 
         /// <summary>
@@ -335,7 +324,7 @@ namespace RomM.Saves.Handlers
                 return null;
 
             var libraryName = ReadInfoValue(infoFile, "corename");
-            return IsPcsx2FolderName(libraryName) ? libraryName : null;
+            return IsPcsx2Core(libraryName) ? libraryName : null;
         }
 
         private static string FindCoreInfoFile(string infoRoot, string coreName)
@@ -351,10 +340,7 @@ namespace RomM.Saves.Handlers
             {
                 foreach (var file in Directory.EnumerateFiles(infoRoot, "*.info"))
                 {
-                    var stem = Path.GetFileNameWithoutExtension(file);
-                    if (stem.EndsWith("_libretro", StringComparison.OrdinalIgnoreCase))
-                        stem = stem.Substring(0, stem.Length - "_libretro".Length);
-
+                    var stem = StripLibretroSuffix(Path.GetFileNameWithoutExtension(file));
                     if (string.Equals(NormalizeCoreName(stem), normalized, StringComparison.Ordinal))
                         return file;
                 }
@@ -420,21 +406,18 @@ namespace RomM.Saves.Handlers
             if (IsSetTo(cfg, "auto_overrides_enable", "false"))
                 coreFolder = null;
 
-            var hardcore = ReadRetroArchCfgOption(
-                configRoot, coreFolder, gameName, "cheevos_hardcore_mode_enable", contentDirName, configDirectory);
-            if (hardcore == null && cfg != null && cfg.TryGetValue("cheevos_hardcore_mode_enable", out var globalHardcore))
-                hardcore = globalHardcore;
+            bool IsOn(string key)
+            {
+                var value = ReadRetroArchCfgOption(
+                    configRoot, coreFolder, gameName, key, contentDirName, configDirectory);
+                if (value == null && cfg != null)
+                    cfg.TryGetValue(key, out value);
 
-            if (!string.Equals(hardcore, "true", StringComparison.OrdinalIgnoreCase))
-                return false;
+                return string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+            }
 
             // Hardcore has no effect when achievements are disabled; don't mark a casual save as hardcore.
-            var cheevosEnabled = ReadRetroArchCfgOption(
-                configRoot, coreFolder, gameName, "cheevos_enable", contentDirName, configDirectory);
-            if (cheevosEnabled == null && cfg != null && cfg.TryGetValue("cheevos_enable", out var globalCheevosEnabled))
-                cheevosEnabled = globalCheevosEnabled;
-
-            return string.Equals(cheevosEnabled, "true", StringComparison.OrdinalIgnoreCase);
+            return IsOn("cheevos_hardcore_mode_enable") && IsOn("cheevos_enable");
         }
 
         /// <summary>
@@ -454,26 +437,22 @@ namespace RomM.Saves.Handlers
             if (!Directory.Exists(coreDir))
                 return null;
 
-            foreach (var overrideName in new[] { gameName, contentDirName })
-            {
-                var overrideFile = FindCfgFile(coreDir, overrideName);
-                if (overrideFile == null)
-                    continue;
+            // RetroArch names the per-core file after the folder it sits in.
+            return ReadCfgValue(FindCfgFile(coreDir, gameName), key)
+                   ?? ReadCfgValue(FindCfgFile(coreDir, contentDirName), key)
+                   ?? ReadCfgValue(FindCfgFile(coreDir, Path.GetFileName(coreDir)), key);
+        }
 
-                var overrideCfg = RetroArchConfig.Parse(File.ReadAllText(overrideFile));
-                if (overrideCfg.TryGetValue(key, out var overrideValue) && !string.IsNullOrEmpty(overrideValue))
-                    return overrideValue;
-            }
+        /// <summary>One key from a cfg/opt file. Null when the file is absent or the value is missing or empty.</summary>
+        private static string ReadCfgValue(string path, string key)
+        {
+            if (path == null || !File.Exists(path))
+                return null;
 
-            var coreFile = FindCoreCfgFile(coreDir);
-            if (coreFile != null)
-            {
-                var coreCfg = RetroArchConfig.Parse(File.ReadAllText(coreFile));
-                if (coreCfg.TryGetValue(key, out var coreValue) && !string.IsNullOrEmpty(coreValue))
-                    return coreValue;
-            }
-
-            return null;
+            return RetroArchConfig.Parse(File.ReadAllText(path)).TryGetValue(key, out var value) &&
+                   !string.IsNullOrEmpty(value)
+                ? value
+                : null;
         }
 
         private static string FindCfgFile(string folder, string name)
@@ -483,26 +462,6 @@ namespace RomM.Saves.Handlers
 
             var exact = Path.Combine(folder, name + ".cfg");
             return File.Exists(exact) ? exact : null;
-        }
-
-        private static string FindCoreCfgFile(string folder)
-        {
-            try
-            {
-                var dirName = Path.GetFileName(folder);
-                if (!string.IsNullOrEmpty(dirName))
-                {
-                    var exact = Path.Combine(folder, dirName + ".cfg");
-                    if (File.Exists(exact))
-                        return exact;
-                }
-            }
-            catch
-            {
-                // Treat as missing.
-            }
-
-            return null;
         }
 
         /// <summary>
@@ -530,39 +489,24 @@ namespace RomM.Saves.Handlers
                 foreach (var overrideName in overrideNames)
                 {
                     var overrideFile = FindOptionFile(optionFolder, overrideName);
-                    if (overrideFile == null || !ContainsPcsx2Option(overrideFile))
-                        continue;
-
-                    var overrideOptions = RetroArchConfig.Parse(File.ReadAllText(overrideFile));
-                    return overrideOptions.TryGetValue(key, out var overrideValue) && !string.IsNullOrEmpty(overrideValue)
-                        ? overrideValue
-                        : null;
+                    if (overrideFile != null && ContainsPcsx2Option(overrideFile))
+                        return ReadCfgValue(overrideFile, key);
                 }
 
-                var coreFile = IsSetTo(cfg, "global_core_options", "true") ? null : FindCoreOptionFile(optionFolder);
+                // RetroArch names the per-core file after the folder ("ParaLLEl PS2\ParaLLEl PS2.opt").
+                var coreFile = IsSetTo(cfg, "global_core_options", "true")
+                    ? null
+                    : FindOptionFile(optionFolder, Path.GetFileName(optionFolder));
                 if (coreFile != null)
-                {
-                    var coreOptions = RetroArchConfig.Parse(File.ReadAllText(coreFile));
-                    return coreOptions.TryGetValue(key, out var coreValue) && !string.IsNullOrEmpty(coreValue)
-                        ? coreValue
-                        : null;
-                }
+                    return ReadCfgValue(coreFile, key);
             }
 
-            if (!string.IsNullOrEmpty(configRoot) || !string.IsNullOrEmpty(globalOptionsPath))
-            {
-                var globalPath = string.IsNullOrEmpty(globalOptionsPath)
-                    ? Path.Combine(configRoot, "retroarch-core-options.cfg")
-                    : globalOptionsPath;
-                if (File.Exists(globalPath))
-                {
-                    var global = RetroArchConfig.Parse(File.ReadAllText(globalPath));
-                    if (global.TryGetValue(key, out var value) && !string.IsNullOrEmpty(value))
-                        return value;
-                }
-            }
+            if (!string.IsNullOrEmpty(globalOptionsPath))
+                return ReadCfgValue(globalOptionsPath, key);
 
-            return null;
+            return string.IsNullOrEmpty(configRoot)
+                ? null
+                : ReadCfgValue(Path.Combine(configRoot, "retroarch-core-options.cfg"), key);
         }
 
         /// <summary>
@@ -644,23 +588,6 @@ namespace RomM.Saves.Handlers
             }
         }
 
-        private static string FindCoreOptionFile(string optionFolder)
-        {
-            // RetroArch names the per-core file after the folder ("ParaLLEl PS2\ParaLLEl PS2.opt").
-            var expected = Path.GetFileName(optionFolder) + ".opt";
-
-            try
-            {
-                return Directory
-                    .EnumerateFiles(optionFolder, "*.opt", SearchOption.TopDirectoryOnly)
-                    .FirstOrDefault(f => string.Equals(Path.GetFileName(f), expected, StringComparison.OrdinalIgnoreCase));
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
         private static bool ContainsPcsx2Option(string path)
         {
             try
@@ -698,13 +625,6 @@ namespace RomM.Saves.Handlers
             // "ParaLLEl PS2" normalises to the same string as "parallel-ps2".
             "pcsx2", "lrps2", "parallelps2", "parallellps2", "pcsx2libretro", "lrps2libretro",
         };
-
-        private static bool IsPcsx2FolderName(string name)
-        {
-            var normalized = NormalizeCoreName(name);
-            return !string.IsNullOrEmpty(normalized) &&
-                   Pcsx2CoreNames.Any(n => string.Equals(n, normalized, StringComparison.Ordinal));
-        }
 
         /// <summary>
         /// Core names differ in punctuation and case between Playnite, the .info file and the
@@ -765,10 +685,16 @@ namespace RomM.Saves.Handlers
             if (string.IsNullOrEmpty(name))
                 return null;
 
-            if (name.EndsWith("_libretro", StringComparison.OrdinalIgnoreCase))
-                name = name.Substring(0, name.Length - "_libretro".Length);
-
+            name = StripLibretroSuffix(name);
             return name.Length == 0 ? null : name;
+        }
+
+        private static string StripLibretroSuffix(string name)
+        {
+            const string suffix = "_libretro";
+            return name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
+                ? name.Substring(0, name.Length - suffix.Length)
+                : name;
         }
 
         /// <summary>

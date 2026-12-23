@@ -17,9 +17,8 @@ namespace RomM.Saves
     /// </summary>
     internal sealed class Pcsx2MemoryCardSaveTarget : SaveTarget
     {
-        private readonly string _writePath;
+        private readonly string _path;
         private readonly bool _markHardcore;
-        private string _readPath;
 
         /// <param name="writePath">
         /// The card the current configuration points at. A download always lands here, even when
@@ -39,37 +38,31 @@ namespace RomM.Saves
         public Pcsx2MemoryCardSaveTarget(string emulatorTag, string writePath, string existingPath, bool markHardcore = false)
         {
             EmulatorTag = emulatorTag;
-            _writePath = writePath;
+            _path = writePath;
             _markHardcore = markHardcore;
 
             // The configured card wins when it exists; otherwise the older card is the fallback.
-            _readPath = File.Exists(writePath) || string.IsNullOrEmpty(existingPath)
-                ? writePath
-                : existingPath;
-
             // A card left in an older core folder is not the file the current core reads. Move a
             // copy into place before negotiate can decide there is nothing to do; otherwise a
             // no-op or an upload leaves the progress behind and the next launch starts without the
             // save that sync just reported as present.
-            if (!SamePath(_readPath, _writePath) && File.Exists(_readPath) && !File.Exists(_writePath))
+            if (!File.Exists(writePath) && File.Exists(existingPath))
             {
-                var directory = Path.GetDirectoryName(_writePath);
+                var directory = Path.GetDirectoryName(writePath);
                 if (!string.IsNullOrEmpty(directory))
                     Directory.CreateDirectory(directory);
 
-                var updatedAtUtc = File.GetLastWriteTimeUtc(_readPath);
-                ReplaceCard(temporaryPath => File.Copy(_readPath, temporaryPath, overwrite: true));
+                var updatedAtUtc = File.GetLastWriteTimeUtc(existingPath);
+                ReplaceCard(temporaryPath => File.Copy(existingPath, temporaryPath, overwrite: true));
 
                 try
                 {
-                    File.SetLastWriteTimeUtc(_writePath, updatedAtUtc);
+                    File.SetLastWriteTimeUtc(writePath, updatedAtUtc);
                 }
                 catch
                 {
                     // The bytes are what matters; the timestamp only affects which side wins a tie.
                 }
-
-                _readPath = _writePath;
             }
         }
 
@@ -82,16 +75,16 @@ namespace RomM.Saves
         {
             // Short, so a long ROM name does not push the path past Windows' limit. Only one sync runs
             // per ROM, so a file already there is a leftover and is overwritten.
-            var temporaryPath = _writePath + ".tmp";
+            var temporaryPath = _path + ".tmp";
 
             try
             {
                 writeCard(temporaryPath);
 
-                if (File.Exists(_writePath))
-                    File.Replace(temporaryPath, _writePath, null, ignoreMetadataErrors: true);
+                if (File.Exists(_path))
+                    File.Replace(temporaryPath, _path, null, ignoreMetadataErrors: true);
                 else
-                    File.Move(temporaryPath, _writePath);
+                    File.Move(temporaryPath, _path);
             }
             catch
             {
@@ -100,31 +93,23 @@ namespace RomM.Saves
             }
         }
 
-        private static bool SamePath(string first, string second)
-        {
-            if (string.IsNullOrEmpty(first) || string.IsNullOrEmpty(second))
-                return false;
-
-            return string.Equals(Path.GetFullPath(first), Path.GetFullPath(second), StringComparison.OrdinalIgnoreCase);
-        }
-
         public override string EmulatorTag { get; }
 
         public override string Slot => "autosave";
 
-        public override bool Exists => File.Exists(_readPath);
+        public override bool Exists => File.Exists(_path);
 
-        public override string FileName => Path.GetFileName(_readPath);
+        public override string FileName => Path.GetFileName(_path);
 
-        public override DateTime UpdatedAtUtc => new FileInfo(_readPath).LastWriteTimeUtc;
+        public override DateTime UpdatedAtUtc => new FileInfo(_path).LastWriteTimeUtc;
 
         public override long SizeBytes => _markHardcore
-            ? Pcsx2MemoryCard.GetCardLength(_readPath) + Pcsx2MemoryCard.TrailerLength
-            : Pcsx2MemoryCard.GetCardLength(_readPath);
+            ? Pcsx2MemoryCard.GetCardLength(_path) + Pcsx2MemoryCard.TrailerLength
+            : Pcsx2MemoryCard.GetCardLength(_path);
 
         public override string ContentHash() => _markHardcore
-            ? Pcsx2MemoryCard.Md5HexWithTrailer(_readPath)
-            : Pcsx2MemoryCard.Md5HexWithoutTrailer(_readPath);
+            ? Pcsx2MemoryCard.Md5HexWithTrailer(_path)
+            : Pcsx2MemoryCard.Md5HexWithoutTrailer(_path);
 
         // A .srm or a zipped folder card in the same slot would destroy the card if it were written
         // over it. An operation without a name says nothing either way, so it is not refused.
@@ -136,7 +121,7 @@ namespace RomM.Saves
 
         public override PreparedUpload PrepareUpload()
         {
-            var card = Pcsx2MemoryCard.StripTrailer(File.ReadAllBytes(_readPath));
+            var card = Pcsx2MemoryCard.StripTrailer(File.ReadAllBytes(_path));
             var bytes = _markHardcore ? Pcsx2MemoryCard.AppendTrailer(card) : card;
             var temporaryPath = Path.Combine(
                 Path.GetTempPath(),
@@ -153,18 +138,14 @@ namespace RomM.Saves
             // memory card format, and leaving it in place would corrupt the image.
             var card = Pcsx2MemoryCard.StripTrailer(payload);
 
-            var directory = Path.GetDirectoryName(_writePath);
+            var directory = Path.GetDirectoryName(_path);
             if (!string.IsNullOrEmpty(directory))
                 Directory.CreateDirectory(directory);
 
             ReplaceCard(temporaryPath => File.WriteAllBytes(temporaryPath, card));
 
             if (serverUpdatedAtUtc.HasValue)
-                File.SetLastWriteTimeUtc(_writePath, serverUpdatedAtUtc.Value.ToUniversalTime());
-
-            // The downloaded card is the local truth from now on; the older card that was read
-            // before must not shadow it on the next negotiate.
-            _readPath = _writePath;
+                File.SetLastWriteTimeUtc(_path, serverUpdatedAtUtc.Value.ToUniversalTime());
         }
     }
 }

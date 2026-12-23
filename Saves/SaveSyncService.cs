@@ -126,8 +126,7 @@ namespace RomM.Saves
                     // device). We only resolved a local path for THIS game, so apply only its operations;
                     // other ROMs are handled when their own games sync.
                     var operations = negotiation.Operations ?? new List<RomMSyncOperation>();
-                    var gameOperations = operations.Where(o => o.RomId == romId).ToList();
-                    foreach (var op in gameOperations)
+                    foreach (var op in operations.Where(o => o.RomId == romId))
                     {
                         ApplyOperation(op, deviceId, negotiation.SessionId, target, outcome, cancellationToken);
                     }

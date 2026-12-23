@@ -166,28 +166,7 @@ namespace RomM.Saves
         /// </summary>
         public static string Md5HexWithTrailer(string path)
         {
-            var trailer = CreateTrailer();
-            var trailerLength = GetTrailerLength(path);
-
-            using (var stream = File.OpenRead(path))
-            using (var md5 = MD5.Create())
-            {
-                long remaining = stream.Length - trailerLength;
-                var buffer = new byte[81920];
-
-                while (remaining > 0)
-                {
-                    var read = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
-                    if (read <= 0)
-                        break;
-
-                    md5.TransformBlock(buffer, 0, read, buffer, 0);
-                    remaining -= read;
-                }
-
-                md5.TransformFinalBlock(trailer, 0, trailer.Length);
-                return RomMHash.ToHex(md5.Hash);
-            }
+            return Md5HexOfCard(path, CreateTrailer());
         }
 
         /// <summary>
@@ -195,6 +174,12 @@ namespace RomM.Saves
         /// Used when the save must be reported/uploaded without the hardcore marker.
         /// </summary>
         public static string Md5HexWithoutTrailer(string path)
+        {
+            return Md5HexOfCard(path, new byte[0]);
+        }
+
+        // Hashes the card, minus any trailer on disk, followed by the given bytes.
+        private static string Md5HexOfCard(string path, byte[] suffix)
         {
             var trailerLength = GetTrailerLength(path);
 
@@ -214,7 +199,7 @@ namespace RomM.Saves
                     remaining -= read;
                 }
 
-                md5.TransformFinalBlock(new byte[0], 0, 0);
+                md5.TransformFinalBlock(suffix, 0, suffix.Length);
                 return RomMHash.ToHex(md5.Hash);
             }
         }

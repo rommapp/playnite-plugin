@@ -150,12 +150,6 @@ namespace RomM.Models.RomM.Save
         public bool IsUntracked { get; set; }
     }
 
-    public class RomMSaveListResponse
-    {
-        [JsonProperty("value")]
-        public List<RomMSaveRecord> Value { get; set; } = new List<RomMSaveRecord>();
-    }
-
     internal static class RomMSaveRecovery
     {
         /// <summary>Parses both RomM API response shapes: a raw array or an object containing value.</summary>
@@ -171,17 +165,11 @@ namespace RomM.Models.RomM.Save
             using (var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None })
                 token = JToken.ReadFrom(reader);
 
-            if (token.Type == JTokenType.Array)
-                return token.ToObject<List<RomMSaveRecord>>(JsonSerializer.Create(settings)) ?? new List<RomMSaveRecord>();
+            if (token is JObject wrapper)
+                token = wrapper["value"] ?? wrapper["items"];
 
-            if (token.Type == JTokenType.Object)
-            {
-                var value = token["value"] ?? token["items"];
-                if (value is JArray)
-                    return value.ToObject<List<RomMSaveRecord>>(JsonSerializer.Create(settings)) ?? new List<RomMSaveRecord>();
-            }
-
-            return new List<RomMSaveRecord>();
+            return (token as JArray)?.ToObject<List<RomMSaveRecord>>(JsonSerializer.Create(settings))
+                   ?? new List<RomMSaveRecord>();
         }
 
         /// <summary>
