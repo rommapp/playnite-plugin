@@ -77,5 +77,29 @@ namespace RomM.Games
         /// </summary>
         public static void SaveJson(string romDataPath, string sha1, string json) =>
             File.WriteAllText(PathFor(romDataPath, sha1), json);
+
+        /// <summary>
+        /// Carries a sidecar over to its ROM's new hash, leaving one already there alone. A failure
+        /// is only logged: the import writes a fresh sidecar, minus the version the user had picked.
+        /// </summary>
+        public static void Rekey(string romDataPath, string oldSha1, string newSha1, bool keepOld, ILogger logger)
+        {
+            var oldPath = PathFor(romDataPath, oldSha1);
+            var newPath = PathFor(romDataPath, newSha1);
+            try
+            {
+                if (!File.Exists(oldPath))
+                    return;
+
+                if (!File.Exists(newPath))
+                    File.Copy(oldPath, newPath);
+                if (!keepOld)
+                    File.Delete(oldPath);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                logger?.Warn(ex, $"Could not move the ROM data file {oldSha1} to {newSha1}.");
+            }
+        }
     }
 }

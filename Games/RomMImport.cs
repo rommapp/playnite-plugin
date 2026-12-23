@@ -22,6 +22,7 @@ namespace RomM.Games
         // full Database.Games scan each. Kept in sync as games are migrated/removed during import.
         Dictionary<string, Game> _existingGames;       // keyed by new-format "romMId:sha1" GameId
         Dictionary<string, Game> _existingGamesBySha1; // keyed by sha1
+        Dictionary<int, Game> _existingGamesByRomMId;  // keyed by romMId; see UpdatedChangedHash
         Dictionary<string, Game> _legacyGames;         // unmigrated "!0..." games, keyed by GameId
         Dictionary<string, Guid> _completionStatusMap;
         List<int> _favourites;
@@ -48,15 +49,17 @@ namespace RomM.Games
             // don't each scan the whole Games collection.
             _existingGames = new Dictionary<string, Game>();
             _existingGamesBySha1 = new Dictionary<string, Game>();
+            _existingGamesByRomMId = new Dictionary<int, Game>();
             _legacyGames = new Dictionary<string, Game>();
             foreach (var g in plugin.Playnite.Database.Games)
             {
                 if (g.PluginId != plugin.Id || g.GameId == null)
                     continue;
 
-                if (RomMGameId.TryParse(g.GameId, out int _, out string sha1))
+                if (RomMGameId.TryParse(g.GameId, out int romMId, out string sha1))
                 {
                     _existingGames[g.GameId] = g;
+                    _existingGamesByRomMId[romMId] = g;
                     _existingGamesBySha1[sha1] = g;
                 }
                 else
@@ -126,6 +129,7 @@ namespace RomM.Games
                     // Migrate old RomMGameInfo id to new romMId:SHA1 id (no-op once everything's migrated)
                     string gameID = $"{ROM.Id}:{ROM.SHA1}";
                     UpdatedOldGameID(ROM);
+                    UpdatedChangedHash(ROM);
 
                     // Merging revisions: drop the games for siblings we're folding into the main entry.
                     if (_plugin.Settings.MergeRevisions && ROM.Siblings?.Count > 0)
@@ -370,6 +374,42 @@ namespace RomM.Games
             }
 
             return false;
+        }
+
+        // The ROM's files changed on the server (a version added to its folder, a patched dump), which
+        // changes its hash and so its game id. Re-keys the existing game, keeping its play time and
+        // customisations, rather than letting it be imported again as a new one.
+        private bool UpdatedChangedHash(RomMRom ROM)
+        {
+            var newId = $"{ROM.Id}:{ROM.SHA1}";
+            if (_existingGames.ContainsKey(newId) || !_existingGamesByRomMId.TryGetValue(ROM.Id, out var game))
+                return false;
+
+            // The game may have been re-keyed to another ROM earlier in this import.
+            var oldId = game.GameId;
+            if (!RomMGameId.TryParse(oldId, out int romMId, out string oldSha1) || romMId != ROM.Id)
+                return false;
+
+            var sidecar = RomMGameData.LoadBySha1(_plugin.ROMDataPath, oldSha1, _plugin.Logger, out _, game.Name);
+            if (!RomMRomIdentity.IsSameRom(ROM, sidecar, game.Name))
+                return false;
+
+            // The sidecar is named after the hash, so it moves along; an identical ROM elsewhere in
+            // the library still reads the old one.
+            bool oldSha1InUse = _existingGames.Values.Any(g =>
+                g != game && RomMGameId.TryParse(g.GameId, out int _, out string sha1) && sha1 == oldSha1);
+            RomMGameData.Rekey(_plugin.ROMDataPath, oldSha1, ROM.SHA1, oldSha1InUse, _plugin.Logger);
+
+            game.GameId = newId;
+            _plugin.Playnite.Database.Games.Update(game);
+            _plugin.Logger.Info($"[Importer] {game.Name} changed on the server, updated its id from {oldId} to {newId}.");
+
+            _existingGames.Remove(oldId);
+            _existingGames[newId] = game;
+            if (_existingGamesBySha1.TryGetValue(oldSha1, out var bySha1) && bySha1 == game)
+                _existingGamesBySha1.Remove(oldSha1);
+            _existingGamesBySha1[ROM.SHA1] = game;
+            return true;
         }
 
         private bool UpdatedDeletedGame(RomMRom ROM, out Game adopted)
