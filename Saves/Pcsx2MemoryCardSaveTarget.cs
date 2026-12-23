@@ -4,16 +4,16 @@ using System.IO;
 namespace RomM.Saves
 {
     /// <summary>
-    /// A PS2 memory card kept per game, which is how argosy-launcher (ARMSX2/LRPS2) files PS2
+    /// A PS2 memory card kept per game, which is how argosy-launcher (ARMSX2 or LRPS2) stores PS2
     /// saves: one raw card named after the ROM. The file on disk is the bare card the emulator
     /// reads. The server copy carries Argosy's hardcore trailer only when the game was played in
     /// RetroArch hardcore mode, so upload and download translate between the two.
     ///
-    /// When hardcore is marked, the hash and size reported to RomM include the trailer even though
+    /// For a hardcore save, the hash and size reported to RomM include the trailer even though
     /// the local file does not carry one. Reporting the bare card's digest would make every
     /// negotiate compare against a save that can never match, and the server would see a conflict
-    /// on every sync. When not hardcore, the bare card is reported/uploaded as-is (and any stray
-    /// trailer on disk is ignored defensively).
+    /// on every sync. Any other save is reported and uploaded as the bare card, ignoring a stray
+    /// trailer on disk.
     /// </summary>
     internal sealed class Pcsx2MemoryCardSaveTarget : SaveTarget
     {
@@ -22,7 +22,7 @@ namespace RomM.Saves
 
         /// <param name="writePath">
         /// The card the current configuration points at. A download always lands here, even when
-        /// the card it replaces was found in an older core folder -- otherwise the running core
+        /// the card it replaces was found in an older core folder. Otherwise the running core
         /// would keep starting without the save that was just downloaded.
         /// </param>
         /// <param name="existingPath">
@@ -32,8 +32,8 @@ namespace RomM.Saves
         /// the progress where the current core reads it.
         /// </param>
         /// <param name="markHardcore">
-        /// True when RetroArch hardcore mode is detected for this game/core, in which case the
-        /// Argosy hardcore trailer is appended on upload and included in hash/size.
+        /// True when RetroArch hardcore mode is detected for this game and core. The Argosy
+        /// hardcore trailer is then appended on upload and included in the hash and size.
         /// </param>
         public Pcsx2MemoryCardSaveTarget(string emulatorTag, string writePath, string existingPath, bool markHardcore = false)
         {

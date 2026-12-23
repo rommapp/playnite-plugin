@@ -152,7 +152,7 @@ namespace RomM.Models.RomM.Save
 
     internal static class RomMSaveRecovery
     {
-        /// <summary>Parses both RomM API response shapes: a raw array or an object containing value.</summary>
+        /// <summary>Parses either response shape: a raw array, or an object with the list in value or items.</summary>
         internal static List<RomMSaveRecord> ParseSaveList(string json, JsonSerializerSettings settings = null)
         {
             if (string.IsNullOrWhiteSpace(json))
@@ -173,10 +173,10 @@ namespace RomM.Models.RomM.Save
         }
 
         /// <summary>
-        /// Selects the newest compatible Argosy/RetroArch PS2 autosave for a ROM. Other emulator
-        /// formats are deliberately excluded because they cannot be written as a raw .ps2 card.
-        /// Null when <paramref name="deviceId"/> stopped tracking that save: downloading it would
-        /// start tracking it again.
+        /// Selects the newest compatible Argosy or RetroArch PS2 save for a ROM in the given slot.
+        /// Other emulator formats are excluded because they cannot be written as a raw .ps2 card.
+        /// Null when <paramref name="deviceId"/> stopped tracking that save, because downloading it
+        /// would start tracking it again.
         /// </summary>
         internal static RomMSaveRecord FindLatestPcsx2Save(
             IEnumerable<RomMSaveRecord> saves, int romId, string slot, string deviceId = null)

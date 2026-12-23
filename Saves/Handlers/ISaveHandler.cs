@@ -55,8 +55,8 @@ namespace RomM.Saves.Handlers
 
         /// <summary>
         /// Set by a handler that recognised the emulator but cannot sync this save for a reason the
-        /// user can act on -- a core option that sends the game to a different file, a folder the
-        /// emulator has not created yet. The service shows it instead of the generic "could not
+        /// user can act on, such as a core option that sends the game to a different file or a folder
+        /// the emulator has not created yet. The service shows it instead of the generic "could not
         /// work out where the saves are".
         /// </summary>
         public string FailureReason { get; set; }

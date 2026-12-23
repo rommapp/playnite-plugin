@@ -126,8 +126,8 @@ namespace RomM.Tests
 
         // An installed RetroArch keeps retroarch.cfg and config\<core>\<core>.opt under
         // %AppData%\RetroArch, not in the install directory. The options lookup has to follow the
-        // config, or it finds nothing, assumes per-game cards, and syncs into a card the core --
-        // still on shared cards -- never reads.
+        // config. Otherwise it finds nothing, assumes per-game cards, and syncs into a card that the
+        // core never reads because it is still on shared cards.
         [Fact]
         public void Reads_shared_card_options_beside_a_config_outside_the_install_directory()
         {
@@ -196,7 +196,7 @@ namespace RomM.Tests
         }
 
         // A download before the core has ever run has nowhere to go: the save root may exist but
-        // no PCSX2 folder does, and guessing the profile name would recreate the folder RA ignores.
+        // no PCSX2 folder does, and guessing the profile name would create a folder RetroArch ignores.
         [Fact]
         public void Explains_that_the_core_has_not_created_its_folder_yet()
         {
@@ -353,6 +353,37 @@ namespace RomM.Tests
 
             Assert.False(RetroArchSaveHandler.IsRetroArchHardcoreEnabled(cfg, baseDir, "ParaLLEl PS2", "Game", "ps2"));
             Assert.True(RetroArchSaveHandler.IsRetroArchHardcoreEnabled(cfg, baseDir, "ParaLLEl PS2", "Game", "other"));
+        }
+
+        [Theory]
+        [InlineData("true", "true", true)]
+        [InlineData("true", "false", false)]
+        [InlineData("false", "true", false)]
+        public void Detects_hardcore_only_while_achievements_are_on(string hardcore, string achievements, bool expected)
+        {
+            var cfg = RetroArchConfig.Parse(
+                "cheevos_hardcore_mode_enable = \"" + hardcore + "\"\ncheevos_enable = \"" + achievements + "\"\n");
+
+            Assert.Equal(expected,
+                RetroArchSaveHandler.IsRetroArchHardcoreEnabled(cfg, _dir, "ParaLLEl PS2", "Game"));
+        }
+
+        // RetroArch applies the game's override on top of the core's, and both on top of retroarch.cfg.
+        [Fact]
+        public void Reads_the_hardcore_setting_from_the_most_specific_override()
+        {
+            var baseDir = CreateInstall("disabled");
+            var overrides = Path.Combine(baseDir, "config", "ParaLLEl PS2");
+            File.WriteAllText(Path.Combine(overrides, "ParaLLEl PS2.cfg"), "cheevos_hardcore_mode_enable = \"false\"\n");
+            File.WriteAllText(Path.Combine(overrides, "Game.cfg"), "cheevos_hardcore_mode_enable = \"true\"\n");
+            var cfg = RetroArchConfig.Parse(
+                "cheevos_enable = \"true\"\ncheevos_hardcore_mode_enable = \"true\"\n");
+
+            Assert.True(RetroArchSaveHandler.IsRetroArchHardcoreEnabled(cfg, baseDir, "ParaLLEl PS2", "Game"));
+            Assert.False(RetroArchSaveHandler.IsRetroArchHardcoreEnabled(cfg, baseDir, "ParaLLEl PS2", "Other game"));
+
+            cfg["auto_overrides_enable"] = "false";
+            Assert.True(RetroArchSaveHandler.IsRetroArchHardcoreEnabled(cfg, baseDir, "ParaLLEl PS2", "Other game"));
         }
 
         // The core shares its cards by default, so an install that never saved the option is on

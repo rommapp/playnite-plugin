@@ -8,14 +8,14 @@ namespace RomM.Saves
 {
     /// <summary>
     /// Argosy marks a save as "hardcore" by appending a fixed trailer to the card file, and hashes
-    /// the whole file -- card plus trailer -- to decide whether it changed. RomM stores that hash,
-    /// so a client that hashes the bare card sees a permanent mismatch against a save uploaded from
-    /// Android, and a client that uploads no trailer silently drops the marker.
+    /// the whole file (card plus trailer) to decide whether it changed. RomM stores that hash, so a
+    /// client that hashes the bare card never matches a hardcore save uploaded from Android, and a
+    /// client that uploads no trailer silently drops the marker.
     ///
     /// The trailer is 28 bytes: the UTF-8 JSON <c>{"h":true,"v":1}</c>, its length as a
-    /// little-endian int32, and the magic <c>ARGOSY\x01\x00</c>. Both sides of the sync here keep
-    /// the card on disk bare -- that is what LRPS2 and ARMSX2 read -- and only add or remove the
-    /// trailer on the way to and from the server.
+    /// little-endian int32, and the magic <c>ARGOSY\x01\x00</c>. LRPS2 and ARMSX2 read a bare
+    /// card, so the card on disk stays bare and the trailer is only added or removed on the way to
+    /// and from the server.
     ///
     /// See argosy-launcher's SaveArchiver.appendHardcoreTrailer / readHardcoreTrailer.
     /// </summary>
@@ -32,8 +32,8 @@ namespace RomM.Saves
 
         private const string HardcoreJson = "{\"h\":true,\"v\":1}";
 
-        // The trailer's own length field may describe anything up to this; a bigger value is not a
-        // trailer but the last bytes of a card that happen to end in the magic.
+        // The trailer's own length field may describe anything up to this. With a bigger value, the
+        // file is a card whose last bytes happen to match the magic.
         private const int MaxJsonLength = 1024;
 
         private static readonly byte[] TrailerMagic = { 0x41, 0x52, 0x47, 0x4F, 0x53, 0x59, 0x01, 0x00 };
@@ -152,7 +152,7 @@ namespace RomM.Saves
             return withTrailer;
         }
 
-        /// <summary>The card's size without the trailer, i.e. what LRPS2/ARMSX2 see on disk.</summary>
+        /// <summary>The card's size without the trailer, which is what LRPS2 and ARMSX2 read.</summary>
         public static long GetCardLength(string path)
         {
             return new FileInfo(path).Length - GetTrailerLength(path);

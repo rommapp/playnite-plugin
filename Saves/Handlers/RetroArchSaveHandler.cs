@@ -46,8 +46,8 @@ namespace RomM.Saves.Handlers
 
         /// <summary>
         /// Resolves the save against an already-located retroarch.cfg. The public entry point
-        /// discovers the file; this overload exists so the layout where RetroArch keeps its config
-        /// under %AppData%\RetroArch can be exercised without touching the real profile.
+        /// discovers the file. This overload lets tests cover the layout where RetroArch keeps its
+        /// config under %AppData%\RetroArch without touching the real profile.
         /// </summary>
         internal SaveTarget ResolveTarget(SaveTargetRequest request, string cfgPath)
         {
@@ -68,14 +68,14 @@ namespace RomM.Saves.Handlers
 
                 // Core options live beside retroarch.cfg: in the install directory on a portable
                 // build, under %AppData%\RetroArch on an installed one. Reading them from the
-                // install directory alone misses the shared-card guard in the latter layout, and
+                // install directory alone would miss the shared-card option on an installed build, and
                 // sync would write a per-game card the core never reads.
                 var configRoot = cfgPath != null ? Path.GetDirectoryName(cfgPath) : null;
                 if (string.IsNullOrEmpty(configRoot))
                     configRoot = baseDir;
 
                 // LRPS2 keeps PS2 saves in its own per-game memory card rather than RetroArch's
-                // .srm, and Argosy's trailer makes the file format differ from a plain SRAM dump.
+                // .srm, and the synced file can carry Argosy's trailer, which a plain SRAM dump never does.
                 if (IsPcsx2Core(ResolveCoreName(request.Profile)))
                     return ResolvePcsx2Target(request, cfg, baseDir, configRoot);
 
@@ -110,10 +110,10 @@ namespace RomM.Saves.Handlers
 
         /// <summary>
         /// Locates the per-game memory card LRPS2 writes when "Shared Memory Cards" is off. The card
-        /// is a bare <c>&lt;rom&gt;.ps2</c> under RetroArch's save directory, which is the same
-        /// place its .srm saves live -- but the core folder is named after the core's runtime
-        /// library name ("ParaLLEl PS2"), which Playnite's profile name ("PCSX2") does not match,
-        /// so the folder is taken from RetroArch's own files.
+        /// is a bare <c>&lt;rom&gt;.ps2</c> under RetroArch's save directory, where its .srm
+        /// saves also live. The core folder is named after the core's runtime library name
+        /// ("ParaLLEl PS2"), which Playnite's profile name ("PCSX2") does not match, so the name is
+        /// taken from RetroArch's own config and save folders.
         /// </summary>
         private SaveTarget ResolvePcsx2Target(
             SaveTargetRequest request,
@@ -152,7 +152,7 @@ namespace RomM.Saves.Handlers
                     request.FailureReason =
                         "RetroArch has options or saves for more than one PS2 core build (" +
                         string.Join(", ", ambiguousFolders) + "), so it is not clear which folder this game uses. " +
-                        "Remove the folder of the core you no longer use, or make the launched core identifiable, then sync again.";
+                        "Remove the folder of the core you no longer use, or make sure the launched core can be identified from its .info file, then sync again.";
                     request.Logger?.Warn(
                         $"[SaveSync] {request.Game?.Name}: several PCSX2 core folders exist and none can be tied to the launched core.");
                 }
@@ -197,8 +197,8 @@ namespace RomM.Saves.Handlers
                 return null;
 
             // The configured path is where the core *would* write. When nothing is there, the card
-            // may still exist under a folder we did not predict (a different core build names its
-            // folder differently), so search by ROM name before assuming there is none.
+            // may still exist in another folder (a different core build names its folder
+            // differently), so search by ROM name before assuming there is none.
             var existing = File.Exists(expectedPath)
                 ? expectedPath
                 : FindExistingSave(saveRoot, gameName, Pcsx2MemoryCard.SaveExtension);
@@ -253,8 +253,8 @@ namespace RomM.Saves.Handlers
             if (optionFolders.Count > 1)
                 return null;
 
-            // No options at all, but several save folders: only one the core has written cards into
-            // is evidence of use.
+            // There are several save folders and no options, so only a folder that already holds
+            // cards shows which build was used.
             var withCards = candidates
                 .Where(f => ContainsPcsx2Card(Path.Combine(saveRoot, f)))
                 .ToList();
@@ -373,10 +373,10 @@ namespace RomM.Saves.Handlers
         }
 
         /// <summary>
-        /// Detects RetroArch achievements hardcore mode for the given game/core. Mirrors the
-        /// override precedence RetroArch uses: game override cfg, then content folder override cfg,
-        /// then core override cfg, then the main retroarch.cfg. Missing/unknown values default to false so
-        /// casual saves are never marked as hardcore by accident.
+        /// Detects RetroArch achievements hardcore mode for the given game and core. Follows
+        /// RetroArch's override precedence: game override cfg, then content folder override cfg,
+        /// then core override cfg, then the main retroarch.cfg. Missing or unknown values default to
+        /// false so casual saves are never marked as hardcore by accident.
         /// </summary>
         internal static bool IsRetroArchHardcoreEnabled(
             IDictionary<string, string> cfg, string configRoot, string coreFolder, string gameName,
@@ -446,12 +446,11 @@ namespace RomM.Saves.Handlers
 
         /// <summary>
         /// Reads a PCSX2 option for a specific core folder and game. RetroArch loads a game-specific
-        /// .opt <em>instead of</em> the core and global files, or failing that one named after the
-        /// content's folder, so when one exists its contents are authoritative -- a missing key
-        /// means the core's default, not "look in another build's file". Without either the
-        /// per-core file is loaded instead of the global one, which only applies while no per-core
-        /// file exists. <paramref name="cfg"/> can turn the game and folder files off
-        /// (game_specific_options) or make the global file the only one (global_core_options).
+        /// .opt, or failing that one named after the content's folder, <em>instead of</em> the core
+        /// and global files. When one exists its contents are authoritative, and a missing key means
+        /// the core's default applies. Otherwise the per-core file is used, and the global file only
+        /// when there is no per-core one. <paramref name="cfg"/> can turn the game and folder files
+        /// off (game_specific_options) or make the global file the only one (global_core_options).
         /// </summary>
         internal static string ReadPcsx2Option(
             string configRoot, string coreFolder, string gameName, string key, string contentDirName = null,
@@ -608,8 +607,7 @@ namespace RomM.Saves.Handlers
 
         /// <summary>
         /// Core names differ in punctuation and case between Playnite, the .info file and the
-        /// core's own library name; comparing the letters and digits is the only spelling that
-        /// survives all three.
+        /// core's own library name, so only the letters and digits are compared.
         /// </summary>
         private static string NormalizeCoreName(string name)
         {

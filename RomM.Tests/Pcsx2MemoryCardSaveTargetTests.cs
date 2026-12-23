@@ -120,7 +120,7 @@ namespace RomM.Tests
             Assert.Equal(card, File.ReadAllBytes(path));
         }
 
-        // Casual (non-hardcore) saves must not be tagged: reporting/uploading a trailer would mark
+        // Casual (non-hardcore) saves must not be tagged: reporting or uploading a trailer would mark
         // a casual playthrough as hardcore on the server and desync hashes with Argosy.
         [Fact]
         public void Reports_bare_size_and_hash_when_hardcore_is_not_detected()
@@ -140,7 +140,7 @@ namespace RomM.Tests
             }
         }
 
-        // Defensive: a stray trailer on disk must not leak into a casual upload.
+        // A stray trailer on disk must not leak into a casual upload.
         [Fact]
         public void Strips_an_existing_trailer_when_uploading_a_casual_save()
         {
@@ -182,7 +182,7 @@ namespace RomM.Tests
             Assert.Equal(card, File.ReadAllBytes(path));
         }
 
-        // Begins the card's directory too: a first download happens before the game has ever run,
+        // Creates the card's directory too, because a first download happens before the game has ever run,
         // and RetroArch's per-core folder may not exist yet.
         [Fact]
         public void Creates_the_core_folder_for_a_first_download()
@@ -233,7 +233,7 @@ namespace RomM.Tests
             }
         }
 
-        // Once the current location exists it is the truth; an older folder must not shadow it.
+        // Once a card exists in the current location, a card in an older folder must not be used.
         [Fact]
         public void Keeps_the_configured_card_when_it_already_exists()
         {
