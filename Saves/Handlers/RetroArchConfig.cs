@@ -61,17 +61,21 @@ namespace RomM.Saves.Handlers
         }
 
         /// <summary>
-        /// Resolves the expected .srm path for <paramref name="contentFilePath"/> given the parsed
+        /// Resolves the expected save path for <paramref name="contentFilePath"/> given the parsed
         /// config. <paramref name="coreName"/> may be null when unknown (the per-core subfolder is
         /// then skipped; <see cref="RetroArchSaveHandler"/> falls back to a recursive search at runtime).
         /// <paramref name="retroArchBaseDir"/> expands RetroArch's leading ':' base-directory token.
+        /// <paramref name="saveExtension"/> is the save's file extension; RetroArch's own battery
+        /// saves are .srm, but a core that keeps its own file type (LRPS2's per-game memory cards
+        /// are .ps2) uses its extension so the path points at the file the core actually reads.
         /// Returns null when no content path is available.
         /// </summary>
         public static string ResolveSaveFilePath(
             IDictionary<string, string> cfg,
             string contentFilePath,
             string coreName = null,
-            string retroArchBaseDir = null)
+            string retroArchBaseDir = null,
+            string saveExtension = SaveExtension)
         {
             if (string.IsNullOrEmpty(contentFilePath))
                 return null;
@@ -79,10 +83,16 @@ namespace RomM.Saves.Handlers
             var contentName = Path.GetFileNameWithoutExtension(contentFilePath);
             var saveDir = ResolveCoreFolderRoot(cfg, contentFilePath, retroArchBaseDir);
 
-            if (GetBool(cfg, "sort_savefiles_enable") && !string.IsNullOrEmpty(coreName))
+            if (SortsSaveFilesByCore(cfg) && !string.IsNullOrEmpty(coreName))
                 saveDir = Path.Combine(saveDir, coreName);
 
-            return Path.Combine(saveDir, contentName + SaveExtension);
+            return Path.Combine(saveDir, contentName + (saveExtension ?? SaveExtension));
+        }
+
+        /// <summary>Whether RetroArch nests saves in a folder named after the running core.</summary>
+        public static bool SortsSaveFilesByCore(IDictionary<string, string> cfg)
+        {
+            return GetBool(cfg, "sort_savefiles_enable");
         }
 
         /// <summary>
@@ -139,6 +149,15 @@ namespace RomM.Saves.Handlers
                 saveDir = contentDir;
 
             return saveDir;
+        }
+
+        /// <summary>
+        /// A path setting such as rgui_config_directory with RetroArch's tokens expanded, or null
+        /// when it is unset or left on its default.
+        /// </summary>
+        public static string ResolvePathSetting(IDictionary<string, string> cfg, string key, string retroArchBaseDir)
+        {
+            return ExpandPath(GetValue(cfg, key), retroArchBaseDir);
         }
 
         private static string GetValue(IDictionary<string, string> cfg, string key)
