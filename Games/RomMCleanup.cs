@@ -41,6 +41,10 @@ namespace RomM.Games
                     RomMPlatformMatcher.SharePlatform(m.RomMPlatform, _mapping.RomMPlatform, playnitePlatforms))
                 ?.RomMPlatformId;
 
+            var platformByMapping = _plugin.Settings.Mappings
+                .GroupBy(m => m.MappingId)
+                .ToDictionary(g => g.Key, g => g.First().RomMPlatformId);
+
             // Snapshot before mutating; removing while enumerating the live query is unsafe.
             var gamesInDatabase = _plugin.Playnite.Database.Games.Where(g =>
                         g.Source != null && g.Source.Name == _plugin.Source.ToString() && IsOnPlatform(g)
@@ -54,7 +58,8 @@ namespace RomM.Games
                     break;
 
                 if (!RomMMissingGames.ShouldRemove(game.GameId, importedGameIds,
-                                                   () => OwnerPlatformId(game, skippedPlatformId), _mapping.RomMPlatformId))
+                                                   () => RomMMissingGames.OwnerPlatformId(_plugin.LoadGameData(game), game.GameId, skippedPlatformId, platformByMapping),
+                                                   _mapping.RomMPlatformId))
                 {
                     continue;
                 }
@@ -68,19 +73,5 @@ namespace RomM.Games
 
         private bool IsOnPlatform(Game game)
             => game.PlatformIds != null && game.PlatformIds.Any(_platformIds.Contains);
-
-        private int? OwnerPlatformId(Game game, int? skippedPlatformId)
-        {
-            var data = _plugin.LoadGameData(game);
-            if (data == null)
-                return null;
-
-            // Identical ROMs share one data file, which describes whichever was imported last. When
-            // that is not this game, it may belong to the platform that was skipped.
-            if (!RomMMissingGames.Describes(data, game.GameId))
-                return skippedPlatformId;
-
-            return _plugin.Settings.MappingById(data.MappingID)?.RomMPlatformId;
-        }
     }
 }
