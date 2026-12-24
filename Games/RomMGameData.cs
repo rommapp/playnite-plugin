@@ -80,7 +80,7 @@ namespace RomM.Games
 
         /// <summary>
         /// Carries a sidecar over to its ROM's new hash, leaving one already there alone. A failure
-        /// is only logged: the import writes a fresh sidecar, minus the version the user had picked.
+        /// is only logged, since the import writes the new sidecar anyway.
         /// </summary>
         public static void Rekey(string romDataPath, string oldSha1, string newSha1, bool keepOld, ILogger logger)
         {
