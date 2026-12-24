@@ -56,6 +56,7 @@
     <Compile Include="..\Games\RomMRomFiles.cs" Link="Linked\Games\RomMRomFiles.cs" />
     <Compile Include="..\Games\RomMCompletionStatus.cs" Link="Linked\Games\RomMCompletionStatus.cs" />
     <Compile Include="..\Games\RomMHash.cs" Link="Linked\Games\RomMHash.cs" />
+    <Compile Include="..\Games\RomMRomIdentity.cs" Link="Linked\Games\RomMRomIdentity.cs" />
     <Compile Include="..\Games\RomMSiblings.cs" Link="Linked\Games\RomMSiblings.cs" />
     <Compile Include="..\Games\RomMPlatformMatcher.cs" Link="Linked\Games\RomMPlatformMatcher.cs" />
     <Compile Include="..\Games\RomMPlayAction.cs" Link="Linked\Games\RomMPlayAction.cs" />
