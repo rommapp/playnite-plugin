@@ -41,6 +41,7 @@
     <Compile Include="..\Models\**\*.cs" Exclude="..\Models\**\GameInstallInfo.cs">
       <Link>Linked\Models\%(RecursiveDir)%(Filename)%(Extension)</Link>
     </Compile>
+    <Compile Include="..\HttpClientSingleton.cs" Link="Linked\HttpClientSingleton.cs" />
     <Compile Include="..\PluginVersion.cs" Link="Linked\PluginVersion.cs" />
     <Compile Include="..\Games\RomMGameId.cs" Link="Linked\Games\RomMGameId.cs" />
     <Compile Include="..\Games\RomMGameInfo.cs" Link="Linked\Games\RomMGameInfo.cs" />
