@@ -13,7 +13,7 @@ namespace RomM.Games
     {
         private static readonly DateTime UnixEpoch = new DateTime(1970, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc);
 
-        public static GameMetadata BuildBaseMetadata(RomMRom rom, string romMHost, string preferredRatingsBoard)
+        public static GameMetadata BuildBaseMetadata(RomMRom rom, string romMHost, string preferredRatingsBoard, bool importCollections)
         {
             var ageRatings = rom.Metadatum.Age_Ratings.Count > 0
                 ? new HashSet<MetadataProperty>(rom.Metadatum.Age_Ratings
@@ -40,7 +40,7 @@ namespace RomM.Games
                 AgeRatings = ageRatings,
                 Series = ToNameSet(rom.Metadatum.Franchises),
                 Features = ToNameSet(rom.Metadatum.Gamemodes),
-                Categories = ToNameSet(rom.Metadatum.Collections),
+                Categories = importCollections ? ToNameSet(rom.Metadatum.Collections) : null,
                 ReleaseDate = rom.Metadatum.Release_Date.HasValue
                     ? new ReleaseDate(UnixEpoch.AddMilliseconds(rom.Metadatum.Release_Date.Value).ToLocalTime())
                     : new ReleaseDate(),

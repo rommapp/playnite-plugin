@@ -34,9 +34,9 @@ namespace RomM.Tests
             return props.OfType<MetadataNameProperty>().Select(p => p.Name).OrderBy(n => n).ToArray();
         }
 
-        private static GameMetadata Map(RomMRom rom, string board = "ESRB")
+        private static GameMetadata Map(RomMRom rom, string board = "ESRB", bool importCollections = true)
         {
-            return RomMMetadataMapper.BuildBaseMetadata(rom, Host, board);
+            return RomMMetadataMapper.BuildBaseMetadata(rom, Host, board, importCollections);
         }
 
         [Fact]
@@ -137,6 +137,19 @@ namespace RomM.Tests
             Assert.Equal(new[] { "Single player" }, Names(md.Features));
             Assert.Equal(new[] { "Nintendo" }, Names(md.Categories));
             Assert.Equal(new[] { "USA" }, Names(md.Regions));
+        }
+
+        [Fact]
+        public void Collections_are_left_out_when_not_imported()
+        {
+            var rom = NewRom();
+            rom.Metadatum.Franchises = new List<string> { "Advance Wars" };
+            rom.Metadatum.Collections = new List<string> { "Nintendo" };
+
+            var md = Map(rom, importCollections: false);
+
+            Assert.Null(md.Categories);
+            Assert.Equal(new[] { "Advance Wars" }, Names(md.Series));
         }
 
         [Fact]

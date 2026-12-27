@@ -269,7 +269,7 @@ namespace RomM.Games
             var status = _plugin.Playnite.Database.CompletionStatuses.Get(StatusID);
             var completionStatusProperty = status != null ? new MetadataNameProperty(status.Name) : null;
 
-            var metadata = RomMMetadataMapper.BuildBaseMetadata(ROM, _plugin.Settings.RomMHost, _plugin.Playnite.ApplicationSettings.AgeRatingOrgPriority.ToString());
+            var metadata = RomMMetadataMapper.BuildBaseMetadata(ROM, _plugin.Settings.RomMHost, _plugin.Playnite.ApplicationSettings.AgeRatingOrgPriority.ToString(), _plugin.Settings.ImportCollectionsAsCategories);
 
             metadata.Source = _plugin.Source;
             metadata.GameId = $"{ROM.Id}:{ROM.SHA1}";

@@ -286,6 +286,9 @@
                     <CheckBox Style="{StaticResource SettingCheck}" IsChecked="{Binding SkipMissingFiles, Mode=TwoWay}">
                         <TextBlock Text="Skip importing ROMs missing from the RomM server's filesystem" TextWrapping="Wrap" />
                     </CheckBox>
+                    <CheckBox Style="{StaticResource SettingCheck}" IsChecked="{Binding ImportCollectionsAsCategories, Mode=TwoWay}" ToolTip="Turning this off does not remove categories from games already in the library.">
+                        <TextBlock Text="Import game collections as Playnite categories" TextWrapping="Wrap" />
+                    </CheckBox>
 
                     <!-- Installation -->
                     <Label Content="Installation" Style="{StaticResource SectionHeader}" />
