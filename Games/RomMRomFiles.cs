@@ -43,5 +43,21 @@ namespace RomM.Games
                 return Directory.GetFiles(installDir, "*." + fileType, SearchOption.AllDirectories);
             }).ToArray();
         }
+
+        /// <summary>
+        /// The files to offer as a game's ROMs: the .m3u playlist alone when the mapping asks for it and
+        /// the profile accepts one, otherwise every file but the playlists, which would duplicate the discs.
+        /// </summary>
+        /// <param name="supportedFileTypes">Null or empty when the profile does not limit file types.</param>
+        public static string[] SelectPlayable(string[] files, List<string> supportedFileTypes, bool useM3u)
+        {
+            bool acceptsM3u = supportedFileTypes == null || supportedFileTypes.Count == 0
+                || supportedFileTypes.Any(t => string.Equals(t, "m3u", StringComparison.OrdinalIgnoreCase));
+
+            var playlist = useM3u && acceptsM3u ? files.FirstOrDefault(IsPlaylist) : null;
+            return playlist != null ? new[] { playlist } : files.Where(f => !IsPlaylist(f)).ToArray();
+        }
+
+        private static bool IsPlaylist(string file) => file.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase);
     }
 }
