@@ -133,3 +133,21 @@ Packages:
       - Add option to install ROMs flat, without per-game folders by @matthew-pye
       - Fix typos in comments, README, and addon manifests by @Avicennasis
       - Bump PlayniteSDK from 6.16.0 to 6.17.0 by @dependabot
+  - Version: 0.10.0
+    RequiredApiVersion: 6.20.0
+    ReleaseDate: 2026-12-27
+    PackageUrl: https://github.com/rommapp/playnite-plugin/releases/download/0.10.0/RomM_9700aa21-447d-41b4-a989-acd38f407d9f_0_10_0.pext
+    Changelog:
+      - File games under Playnite's own platforms by @gantoine
+      - Add option to not import game collections as categories by @gantoine
+      - Download a ROM's whole folder when it holds more than one file, such as DLC and updates by @mrcbucci
+      - Keep a game's play time and customisations when its ROM changes on the server by @gantoine
+      - Keep games of RomM platforms that share a name by @gantoine
+      - Retry slow and failed requests when importing, and never remove games after an incomplete import by @gantoine
+      - Update play actions when a mapping's emulator changes, and find saves from the mapping by @gantoine
+      - Fix installs for emulator profiles that accept files without an extension by @gantoine
+      - Fix folder installs with M3U on when the emulator profile has no file types by @gantoine
+      - Fix the option to skip missing ROMs turning off after a restart by @gantoine
+      - Compress RomM API responses for faster imports by @gantoine
+      - Bump PlayniteSDK from 6.17.0 to 6.20.0 by @dependabot
+      - Bump QRCoder from 1.8.0 to 1.10.0 by @dependabot
