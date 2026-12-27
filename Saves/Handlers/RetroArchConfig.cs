@@ -141,6 +141,25 @@ namespace RomM.Saves.Handlers
             return saveDir;
         }
 
+        /// <summary>
+        /// The settings that matter here as RetroArch itself defaults them. It writes retroarch.cfg on
+        /// its first run, so a fresh install has none, yet already saves to these places.
+        /// </summary>
+        public static Dictionary<string, string> Defaults() => new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["savefile_directory"] = @":\saves",
+            ["sort_savefiles_enable"] = "true",
+        };
+
+        /// <summary>
+        /// The directory of RetroArch's core info files, or null when it cannot be told.
+        /// </summary>
+        public static string ResolveInfoDirectory(IDictionary<string, string> cfg, string retroArchBaseDir)
+        {
+            return ExpandPath(GetValue(cfg, "libretro_info_path"), retroArchBaseDir)
+                   ?? (string.IsNullOrEmpty(retroArchBaseDir) ? null : Path.Combine(retroArchBaseDir, "info"));
+        }
+
         private static string GetValue(IDictionary<string, string> cfg, string key)
         {
             return cfg != null && cfg.TryGetValue(key, out var v) ? v : null;

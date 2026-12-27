@@ -50,7 +50,7 @@ namespace RomM.Saves.Handlers
                 var cfgPath = FindConfig(baseDir);
                 var cfg = cfgPath != null
                     ? RetroArchConfig.Parse(File.ReadAllText(cfgPath))
-                    : new Dictionary<string, string>();
+                    : string.IsNullOrEmpty(baseDir) ? new Dictionary<string, string>() : RetroArchConfig.Defaults();
 
                 var saveRoot = RetroArchConfig.ResolveSaveBaseDirectory(cfg, request.ContentPath, baseDir);
 
@@ -59,7 +59,9 @@ namespace RomM.Saves.Handlers
                 // it would land beside the core folders instead of inside the right one, where
                 // RetroArch never looks, and the game would start over on a save that is present.
                 var coreRoot = RetroArchConfig.ResolveCoreFolderRoot(cfg, request.ContentPath, baseDir);
-                var coreName = MatchExistingCoreFolder(coreRoot, ResolveCoreName(request.Profile));
+                var coreName = MatchExistingCoreFolder(coreRoot,
+                    CoreNameFromInfo(request.LaunchArguments, RetroArchConfig.ResolveInfoDirectory(cfg, baseDir))
+                    ?? ResolveCoreName(request.Profile));
 
                 var expectedPath = RetroArchConfig.ResolveSaveFilePath(cfg, request.ContentPath, coreName, baseDir);
                 if (string.IsNullOrEmpty(expectedPath))
@@ -79,6 +81,28 @@ namespace RomM.Saves.Handlers
                 request.Logger?.Error(ex, $"[SaveSync] Failed to resolve RetroArch save path for {request.Game?.Name}.");
                 return null;
             }
+        }
+
+        /// <summary>
+        /// The name RetroArch gives the core's save folder, read from the core's info file. It often
+        /// differs from the dll's: tgbdual_libretro.dll saves under "TGB Dual". Null when the
+        /// arguments name no core or it has no info file.
+        /// </summary>
+        internal static string CoreNameFromInfo(string launchArguments, string infoDirectory)
+        {
+            var core = CoreFromArguments(launchArguments);
+            if (core == null || string.IsNullOrEmpty(infoDirectory))
+                return null;
+
+            var infoPath = Path.Combine(infoDirectory, core + "_libretro.info");
+            if (!File.Exists(infoPath))
+                return null;
+
+            // Info files use the same "key = value" format as retroarch.cfg.
+            return RetroArchConfig.Parse(File.ReadAllText(infoPath)).TryGetValue("corename", out var name)
+                   && !string.IsNullOrWhiteSpace(name)
+                ? name.Trim()
+                : null;
         }
 
         /// <summary>
@@ -120,8 +144,10 @@ namespace RomM.Saves.Handlers
             if (string.IsNullOrEmpty(name))
                 return null;
 
-            if (name.EndsWith("_libretro", StringComparison.OrdinalIgnoreCase))
-                name = name.Substring(0, name.Length - "_libretro".Length);
+            // A build variant can follow the suffix: pcsx_rearmed_libretro_neon.
+            var suffix = name.LastIndexOf("_libretro", StringComparison.OrdinalIgnoreCase);
+            if (suffix >= 0)
+                name = name.Substring(0, suffix);
 
             return name.Length == 0 ? null : name;
         }

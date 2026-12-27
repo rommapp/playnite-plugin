@@ -1,6 +1,8 @@
 using Playnite.SDK.Models;
 using RomM.Saves;
 using RomM.Saves.Handlers;
+using System;
+using System.IO;
 using Xunit;
 
 namespace RomM.Tests
@@ -22,6 +24,7 @@ namespace RomM.Tests
         [InlineData("-L \"cores\\mgba_libretro.dll\" \"{ImagePath}\"", "mgba")]
         [InlineData("-L cores\\snes9x_libretro.dll \"{ImagePath}\"", "snes9x")]
         [InlineData("-f -L \"D:\\RetroArch\\cores\\gambatte_libretro.dll\"", "gambatte")]
+        [InlineData("-L \".\\cores\\pcsx_rearmed_libretro_neon.dll\"", "pcsx_rearmed")]
         // A quoted path may contain spaces; stopping at the first one would name the core "Program".
         [InlineData(@"-L ""C:\Program Files\RetroArch\cores\mgba_libretro.dll""", "mgba")]
         public void Core_name_of_a_custom_profile_comes_from_the_libretro_argument(string args, string expected)
@@ -52,6 +55,64 @@ namespace RomM.Tests
         public void Builtin_profile_without_a_name_yields_null()
         {
             Assert.Null(RetroArchSaveHandler.ResolveCoreName(new BuiltInEmulatorProfile { Name = "  " }));
+        }
+    }
+
+    public class RetroArchSaveLocationTests : IDisposable
+    {
+        private readonly string _dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+
+        public RetroArchSaveLocationTests()
+        {
+            Directory.CreateDirectory(Path.Combine(_dir, "info"));
+            File.WriteAllText(Path.Combine(_dir, "info", "tgbdual_libretro.info"),
+                "display_name = \"Nintendo - Game Boy / Color (TGB Dual)\"\ncorename = \"TGB Dual\"\n");
+        }
+
+        public void Dispose() => Directory.Delete(_dir, true);
+
+        // Downloads a save and returns where it landed, relative to the RetroArch folder.
+        private string DownloadTo(string arguments, string cfg)
+        {
+            if (cfg != null)
+                File.WriteAllText(Path.Combine(_dir, "retroarch.cfg"), cfg);
+
+            var target = new RetroArchSaveHandler().ResolveTarget(new SaveTargetRequest
+            {
+                EmulatorInstallDir = _dir,
+                Profile = new CustomEmulatorProfile { Arguments = arguments },
+                LaunchArguments = arguments,
+                ContentPath = Path.Combine(_dir, "roms", "Game.gb"),
+            });
+            target.ApplyDownload(new byte[] { 1 }, null);
+            return Assert.Single(Directory.GetFiles(_dir, "*.srm", SearchOption.AllDirectories)).Substring(_dir.Length + 1);
+        }
+
+        private const string Sorted = "savefile_directory = \":\\saves\"\nsort_savefiles_enable = \"true\"\n";
+
+        [Fact]
+        public void Core_folder_is_named_by_the_info_file_not_the_dll()
+        {
+            Assert.Equal(@"saves\TGB Dual\Game.srm", DownloadTo(@"-L ""cores\tgbdual_libretro.dll""", Sorted));
+        }
+
+        [Fact]
+        public void Core_folder_falls_back_to_the_dll_name_without_an_info_file()
+        {
+            Assert.Equal(@"saves\gambatte\Game.srm", DownloadTo(@"-L ""cores\gambatte_libretro.dll""", Sorted));
+        }
+
+        [Fact]
+        public void A_retroarch_that_never_ran_uses_its_default_location()
+        {
+            Assert.Equal(@"saves\TGB Dual\Game.srm", DownloadTo(@"-L ""cores\tgbdual_libretro.dll""", null));
+        }
+
+        [Fact]
+        public void Builtin_profile_whose_name_is_not_the_core_uses_the_info_file()
+        {
+            Assert.Equal("TGB Dual", RetroArchSaveHandler.CoreNameFromInfo(
+                @"-L "".\cores\tgbdual_libretro.dll"" ""{ImagePath}""", Path.Combine(_dir, "info")));
         }
     }
 }
