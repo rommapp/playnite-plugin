@@ -151,3 +151,10 @@ Packages:
       - Compress RomM API responses for faster imports by @gantoine
       - Bump PlayniteSDK from 6.17.0 to 6.20.0 by @dependabot
       - Bump QRCoder from 1.8.0 to 1.10.0 by @dependabot
+  - Version: 0.10.1
+    RequiredApiVersion: 6.20.0
+    ReleaseDate: 2026-12-27
+    PackageUrl: https://github.com/rommapp/playnite-plugin/releases/download/0.10.1/RomM_9700aa21-447d-41b4-a989-acd38f407d9f_0_10_1.pext
+    Changelog:
+      - Restore a lost local save from RomM instead of overwriting the server's copy by @gantoine
+      - Download saves to the folder RetroArch reads for every core, and on a fresh RetroArch install by @gantoine
