@@ -55,6 +55,13 @@ namespace RomM.Saves
         public abstract PreparedUpload PrepareUpload();
 
         /// <summary>
+        /// Whether the server save with this file name is in the format this target reads and
+        /// writes. RomM pairs saves on rom and slot alone, so the save it offers can come from
+        /// another emulator that keeps the same game in a different kind of file.
+        /// </summary>
+        public virtual bool IsCompatibleWith(string serverFileName) => true;
+
+        /// <summary>
         /// Replaces the local save with a downloaded payload. <paramref name="serverUpdatedAtUtc"/>
         /// is applied to the result where possible so the next negotiate sees the two sides as
         /// in sync rather than as a fresh local edit.

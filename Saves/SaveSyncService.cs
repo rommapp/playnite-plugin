@@ -131,6 +131,13 @@ namespace RomM.Saves
                         ApplyOperation(op, deviceId, negotiation.SessionId, target, outcome, cancellationToken);
                     }
 
+                    // RomM tracks saves already delivered to each device, so once a local PS2 card is
+                    // deleted negotiate can return no download even though the server still has it.
+                    if (!target.Exists && outcome.Downloaded == 0 && target is Pcsx2MemoryCardSaveTarget)
+                    {
+                        RecoverMissingPcsx2Card(romId, deviceId, negotiation.SessionId, target, outcome, cancellationToken);
+                    }
+
                     CompleteSession(negotiation.SessionId,
                         outcome.Uploaded + outcome.Downloaded,
                         outcome.Failed,
@@ -206,13 +213,25 @@ namespace RomM.Saves
         {
             try
             {
+                var compatible = target.IsCompatibleWith(op.FileName);
+
                 // A conflict is not a third kind of transfer: it resolves to one of the other two,
                 // so it decides and then falls into the same dispatch.
                 var action = op.Action;
                 if (action == RomMSyncAction.Conflict)
                 {
                     outcome.Conflicts++;
-                    action = ResolveConflict(op, target);
+
+                    // A save in another format can't replace the local one, so there is nothing to
+                    // weigh up: the local save is added to the slot beside it.
+                    action = compatible ? ResolveConflict(op, target) : RomMSyncAction.Upload;
+                }
+
+                if (action == RomMSyncAction.Download && !compatible)
+                {
+                    Logger.Warn($"[SaveSync] Skipping server save {op.SaveId} ('{op.FileName}', {op.Emulator}) for rom {op.RomId}: " +
+                                "it is not in the format this emulator reads.");
+                    return;
                 }
 
                 switch (action)
@@ -274,11 +293,17 @@ namespace RomM.Saves
                 return false;
             }
 
+            // Updating a save in place keeps its server file name, so a save in another format is left
+            // alone and this one is added as a new version of the slot. The server would refuse that
+            // while the device has not synced the other save, hence the overwrite flag; it only
+            // skips that check and replaces nothing.
+            var compatible = target.IsCompatibleWith(op.FileName);
+
             using (var prepared = target.PrepareUpload())
             using (var content = BuildSaveContent(prepared))
             {
                 HttpResponseMessage response;
-                if (op.SaveId.HasValue)
+                if (op.SaveId.HasValue && compatible)
                 {
                     var url = RomMUrl.Combine(Settings.RomMHost,
                         $"api/saves/{op.SaveId.Value}?device_id={WebUtility.UrlEncode(deviceId)}");
@@ -289,7 +314,8 @@ namespace RomM.Saves
                     var url = RomMUrl.Combine(Settings.RomMHost,
                         $"api/saves?rom_id={op.RomId}&emulator={WebUtility.UrlEncode(target.EmulatorTag)}" +
                         $"&slot={WebUtility.UrlEncode(target.Slot)}" +
-                        $"&device_id={WebUtility.UrlEncode(deviceId)}&session_id={sessionId}");
+                        $"&device_id={WebUtility.UrlEncode(deviceId)}&session_id={sessionId}" +
+                        (compatible ? string.Empty : "&overwrite=true"));
                     response = HttpClientSingleton.Instance.PostAsync(url, content, ct).GetAwaiter().GetResult();
                 }
 
@@ -335,6 +361,60 @@ namespace RomM.Saves
 
             ConfirmDownloaded(op.SaveId.Value, deviceId, ct);
             return true;
+        }
+
+        private void RecoverMissingPcsx2Card(
+            int romId,
+            string deviceId,
+            int sessionId,
+            SaveTarget target,
+            SyncOutcome outcome,
+            CancellationToken ct)
+        {
+            try
+            {
+                var url = RomMUrl.Combine(Settings.RomMHost, $"api/saves?rom_id={romId}&device_id={WebUtility.UrlEncode(deviceId)}");
+                string body;
+                using (var response = HttpClientSingleton.Instance.GetAsync(url, ct).GetAwaiter().GetResult())
+                {
+                    response.EnsureSuccessStatusCode();
+                    body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                }
+
+                var saves = RomMSaveRecovery.ParseSaveList(body, JsonSettings);
+                var save = RomMSaveRecovery.FindLatestPcsx2Save(saves, romId, target.Slot, deviceId);
+                if (save == null)
+                {
+                    Logger.Warn($"[SaveSync] No compatible server PS2 memory card was found to restore rom {romId}.");
+                    return;
+                }
+
+                var operation = new RomMSyncOperation
+                {
+                    Action = RomMSyncAction.Download,
+                    RomId = romId,
+                    SaveId = save.Id,
+                    FileName = save.FileName,
+                    Slot = save.Slot,
+                    Emulator = save.Emulator,
+                    ServerUpdatedAt = save.UpdatedAt,
+                };
+
+                Logger.Warn($"[SaveSync] Local PS2 memory card is missing for rom {romId}; restoring server save {save.Id} ({save.Emulator}).");
+                if (Download(operation, deviceId, sessionId, target, ct))
+                    outcome.Downloaded++;
+                else
+                    outcome.Failed++;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(ex, $"[SaveSync] Could not recover the missing PS2 memory card for rom {romId}.");
+                outcome.Failed++;
+            }
         }
 
         private void ConfirmDownloaded(int saveId, string deviceId, CancellationToken ct)
@@ -474,18 +554,21 @@ namespace RomM.Saves
                             $"using {resolution.Emulator.Name} from its RomM platform mapping instead.");
             }
 
-            var target = resolution.Handler.ResolveTarget(new SaveTargetRequest
+            var request = new SaveTargetRequest
             {
                 Game = game,
                 EmulatorInstallDir = PlaynitePath.Resolve(_romM.Playnite, resolution.Emulator.InstallDir),
                 Profile = resolution.Profile,
                 ContentPath = _romM.Playnite.ExpandGameVariables(game, contentPath),
                 Logger = Logger,
-            });
+            };
+
+            var target = resolution.Handler.ResolveTarget(request);
 
             if (target == null)
             {
-                reason = $"Could not work out where {resolution.Emulator.Name} keeps this game's saves.";
+                reason = request.FailureReason
+                         ?? $"Could not work out where {resolution.Emulator.Name} keeps this game's saves.";
             }
 
             return target;

@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using RomM.Saves;
 
 namespace RomM.Models.RomM.Save
 {
@@ -100,6 +104,107 @@ namespace RomM.Models.RomM.Save
 
         [JsonProperty("total_no_op")]
         public int TotalNoOp { get; set; }
+    }
+
+    /// <summary>
+    /// A save returned by GET /api/saves?rom_id=... . Used to restore a PS2 memory card that is
+    /// missing locally when negotiate offers no download for it.
+    /// </summary>
+    public class RomMSaveRecord
+    {
+        [JsonProperty("id")]
+        public int Id { get; set; }
+
+        [JsonProperty("rom_id")]
+        public int RomId { get; set; }
+
+        [JsonProperty("file_name")]
+        public string FileName { get; set; }
+
+        [JsonProperty("file_extension")]
+        public string FileExtension { get; set; }
+
+        [JsonProperty("slot")]
+        public string Slot { get; set; }
+
+        [JsonProperty("emulator")]
+        public string Emulator { get; set; }
+
+        [JsonProperty("updated_at")]
+        public DateTime UpdatedAt { get; set; }
+
+        [JsonProperty("missing_from_fs")]
+        public bool MissingFromFileSystem { get; set; }
+
+        /// <summary>Each device's sync state for this save. Only sent when the request names a device.</summary>
+        [JsonProperty("device_syncs")]
+        public List<RomMDeviceSync> DeviceSyncs { get; set; }
+    }
+
+    public class RomMDeviceSync
+    {
+        [JsonProperty("device_id")]
+        public string DeviceId { get; set; }
+
+        [JsonProperty("is_untracked")]
+        public bool IsUntracked { get; set; }
+    }
+
+    internal static class RomMSaveRecovery
+    {
+        /// <summary>Parses either response shape: a raw array, or an object with the list in value or items.</summary>
+        internal static List<RomMSaveRecord> ParseSaveList(string json, JsonSerializerSettings settings = null)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+                return new List<RomMSaveRecord>();
+
+            // Dates stay strings here so the serializer settings decide their zone. JToken.Parse
+            // would turn a timestamp without one into an unspecified date first, which is later
+            // read as local time.
+            JToken token;
+            using (var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None })
+                token = JToken.ReadFrom(reader);
+
+            if (token is JObject wrapper)
+                token = wrapper["value"] ?? wrapper["items"];
+
+            return (token as JArray)?.ToObject<List<RomMSaveRecord>>(JsonSerializer.Create(settings))
+                   ?? new List<RomMSaveRecord>();
+        }
+
+        /// <summary>
+        /// Selects the newest compatible Argosy or RetroArch PS2 save for a ROM in the given slot.
+        /// Other emulator formats are excluded because they cannot be written as a raw .ps2 card.
+        /// Null when <paramref name="deviceId"/> stopped tracking that save, because downloading it
+        /// would start tracking it again.
+        /// </summary>
+        internal static RomMSaveRecord FindLatestPcsx2Save(
+            IEnumerable<RomMSaveRecord> saves, int romId, string slot, string deviceId = null)
+        {
+            if (saves == null)
+                return null;
+
+            var latest = saves
+                .Where(save => save != null &&
+                               save.RomId == romId &&
+                               !save.MissingFromFileSystem &&
+                               string.Equals(save.Slot, slot, StringComparison.OrdinalIgnoreCase) &&
+                               (string.Equals(save.Emulator, "retroarch", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(save.Emulator, "armsx2", StringComparison.OrdinalIgnoreCase)) &&
+                               string.Equals(
+                                   string.IsNullOrEmpty(save.FileExtension) ? Path.GetExtension(save.FileName) : "." + save.FileExtension.TrimStart('.'),
+                                   Pcsx2MemoryCard.SaveExtension,
+                                   StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(save => save.UpdatedAt)
+                .ThenByDescending(save => save.Id)
+                .FirstOrDefault();
+
+            var untracked = latest?.DeviceSyncs != null &&
+                            latest.DeviceSyncs.Any(sync => sync != null && sync.IsUntracked &&
+                                                           string.Equals(sync.DeviceId, deviceId, StringComparison.Ordinal));
+
+            return untracked ? null : latest;
+        }
     }
 
     /// <summary>Payload for POST /sync/sessions/{id}/complete. play_sessions is omitted (null).</summary>
