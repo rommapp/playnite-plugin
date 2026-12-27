@@ -57,5 +57,35 @@ namespace RomM.Tests
         {
             Assert.Throws<ArgumentException>(() => RomMRomFiles.Find(_dir, new List<string> { "../iso" }));
         }
+
+        private static readonly string[] Discs = { "disc1.bin", "disc2.bin", "game.M3U" };
+
+        [Fact]
+        public void Playlist_is_used_alone_when_the_profile_does_not_limit_file_types()
+        {
+            Assert.Equal(new[] { "game.M3U" }, RomMRomFiles.SelectPlayable(Discs, null, true));
+            Assert.Equal(new[] { "game.M3U" }, RomMRomFiles.SelectPlayable(Discs, new List<string>(), true));
+        }
+
+        [Fact]
+        public void Playlist_is_used_alone_when_the_profile_accepts_it()
+        {
+            Assert.Equal(new[] { "game.M3U" }, RomMRomFiles.SelectPlayable(Discs, new List<string> { "bin", "M3u" }, true));
+        }
+
+        [Fact]
+        public void Playlist_is_left_out_when_not_asked_for_or_not_accepted()
+        {
+            var discs = new[] { "disc1.bin", "disc2.bin" };
+            Assert.Equal(discs, RomMRomFiles.SelectPlayable(Discs, null, false));
+            Assert.Equal(discs, RomMRomFiles.SelectPlayable(Discs, new List<string> { "bin" }, true));
+        }
+
+        [Fact]
+        public void Every_file_is_offered_when_there_is_no_playlist()
+        {
+            var discs = new[] { "disc1.bin", "disc2.bin" };
+            Assert.Equal(discs, RomMRomFiles.SelectPlayable(discs, null, true));
+        }
     }
 }

@@ -347,6 +347,7 @@ namespace RomM.Settings
                 MergeRevisions = savedSettings.MergeRevisions;
                 KeepDeletedGames = savedSettings.KeepDeletedGames;
                 ExcludeGenres = savedSettings.ExcludeGenres;
+                SkipMissingFiles = savedSettings.SkipMissingFiles;
                 ImportCollectionsAsCategories = savedSettings.ImportCollectionsAsCategories;
                 EnableSaveSync = savedSettings.EnableSaveSync;
                 SaveSyncDeviceId = savedSettings.SaveSyncDeviceId;

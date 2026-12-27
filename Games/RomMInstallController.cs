@@ -115,22 +115,8 @@ namespace RomM.Games
                     var supported = GetEmulatorSupportedFileTypes(_gameData);
                     var actualRomFiles = RomMRomFiles.Find(installDir, supported);
 
-                    // Prefer .m3u if requested
-                    var useM3u = _gameData.Mapping != null && _gameData.Mapping.UseM3U && supported.Any(x => x.ToLower() == "m3u");
-                    if (useM3u)
-                    {
-                        var m3uFile = actualRomFiles.FirstOrDefault(m =>
-                            m.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase));
-
-                        if (!string.IsNullOrEmpty(m3uFile))
-                        {
-                            roms.Add(new GameRom(Game.Name, m3uFile));
-                            return roms;
-                        }
-                    }
-
-                    // Otherwise add all rom files except m3u (we don’t want duplicates)
-                    foreach (var f in actualRomFiles.Where(f => !f.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase)))
+                    var useM3u = _gameData.Mapping != null && _gameData.Mapping.UseM3U;
+                    foreach (var f in RomMRomFiles.SelectPlayable(actualRomFiles, supported, useM3u))
                     {
                         roms.Add(new GameRom(Game.Name, f));
                     }
