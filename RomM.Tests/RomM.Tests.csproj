@@ -71,13 +71,15 @@
     <Compile Include="..\Saves\Handlers\SaveHandlerRegistry.cs" Link="Linked\Saves\Handlers\SaveHandlerRegistry.cs" />
   </ItemGroup>
 
-  <!-- The version declarations PluginVersionTests compares. Copied rather than read from the
+  <!-- The version declarations PluginVersionTests compares, and the settings source
+       SettingsPersistenceTests checks. Copied rather than read from the
        repo so the check does not depend on where the test assembly ends up; the project file
        lands as .txt so nothing mistakes the copy for a project it should build. -->
   <ItemGroup>
     <None Include="..\extension.yaml" Link="Declarations\extension.yaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\manifests\installer.yaml" Link="Declarations\installer.yaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\RomM.csproj" Link="Declarations\RomM.csproj.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Settings\Settings.cs" Link="Declarations\Settings.cs.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
