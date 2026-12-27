@@ -30,7 +30,7 @@ namespace RomM.Games
             // RomM 4.9+ can omit these fields; normalise so the metadata mapping never null-derefs.
             romMGame.Normalize();
 
-            return RomMMetadataMapper.BuildBaseMetadata(romMGame, _romM.Settings.RomMHost, _romM.Playnite.ApplicationSettings.AgeRatingOrgPriority.ToString());
+            return RomMMetadataMapper.BuildBaseMetadata(romMGame, _romM.Settings.RomMHost, _romM.Playnite.ApplicationSettings.AgeRatingOrgPriority.ToString(), _romM.Settings.ImportCollectionsAsCategories);
         }
     }
 }

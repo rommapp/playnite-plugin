@@ -273,6 +273,7 @@ namespace RomM.Settings
             }
         }
         public bool SkipMissingFiles { get; set; } = false;
+        public bool ImportCollectionsAsCategories { get; set; } = true;
 
         public ObservableCollection<EmulatorMapping> Mappings { get; set; }
 
@@ -346,6 +347,7 @@ namespace RomM.Settings
                 MergeRevisions = savedSettings.MergeRevisions;
                 KeepDeletedGames = savedSettings.KeepDeletedGames;
                 ExcludeGenres = savedSettings.ExcludeGenres;
+                ImportCollectionsAsCategories = savedSettings.ImportCollectionsAsCategories;
                 EnableSaveSync = savedSettings.EnableSaveSync;
                 SaveSyncDeviceId = savedSettings.SaveSyncDeviceId;
                 SaveSyncDeviceHost = savedSettings.SaveSyncDeviceHost;
