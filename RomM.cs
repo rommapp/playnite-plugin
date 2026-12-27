@@ -16,7 +16,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text;
 using System.Threading;
@@ -26,29 +25,6 @@ using System.Windows.Controls;
 
 namespace RomM
 {
-    public static class HttpClientSingleton
-    {
-        private static readonly HttpClient httpClient = new HttpClient();
-
-        static HttpClientSingleton()
-        {
-            httpClient.DefaultRequestHeaders.Accept.Clear();
-            httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        }
-
-        public static void ConfigureBasicAuth(string username, string password)
-        {
-            var base64Credentials = Convert.ToBase64String(Encoding.ASCII.GetBytes($"{username}:{password}"));
-            httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", base64Credentials);
-        }
-        public static void ConfigureAPIAuth(string apiToken)
-        {
-            httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", apiToken);
-        }
-
-        public static HttpClient Instance => httpClient;
-    }
-
     public static class JsonSerializerSingleton
     {
         public static JsonSerializer Instance { get; } = new JsonSerializer();
@@ -198,7 +174,7 @@ namespace RomM
         // New-style overload (used by DownloadQueueController)
         public static Task<HttpResponseMessage> GetAsync(string url, HttpCompletionOption completionOption, CancellationToken ct)
         {
-            return HttpClientSingleton.Instance.GetAsync(url, completionOption, ct);
+            return HttpClientSingleton.Downloads.GetAsync(url, completionOption, ct);
         }
     #endregion
 
