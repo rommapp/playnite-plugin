@@ -40,6 +40,18 @@ namespace RomM.Models.RomM.Save
 
         [JsonProperty("saves")]
         public List<RomMClientSaveState> Saves { get; set; } = new List<RomMClientSaveState>();
+
+        /// <summary>The ROMs to offer downloads for, rather than the user's whole save library.</summary>
+        [JsonProperty("rom_ids")]
+        public List<int> RomIds { get; set; } = new List<int>();
+
+        /// <summary>
+        /// Asks for saves this device synced before but no longer has. Without it the server takes a
+        /// missing save for one the user deleted, stays silent, and the new save the game then starts
+        /// overwrites the good one. The plugin never deletes saves, so a missing one was lost.
+        /// </summary>
+        [JsonProperty("restore_unlisted")]
+        public bool RestoreUnlisted { get; set; } = true;
     }
 
     /// <summary>The action the server wants the client to perform for a given save.</summary>

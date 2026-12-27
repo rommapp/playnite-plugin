@@ -160,7 +160,7 @@ namespace RomM.Saves
 
         private RomMSyncNegotiateResponse Negotiate(string deviceId, int romId, SaveTarget target, CancellationToken ct)
         {
-            var payload = new RomMSyncNegotiatePayload { DeviceId = deviceId };
+            var payload = new RomMSyncNegotiatePayload { DeviceId = deviceId, RomIds = { romId } };
 
             if (target.Exists)
             {
@@ -479,6 +479,7 @@ namespace RomM.Saves
                 Game = game,
                 EmulatorInstallDir = PlaynitePath.Resolve(_romM.Playnite, resolution.Emulator.InstallDir),
                 Profile = resolution.Profile,
+                LaunchArguments = LaunchArgumentsOf(resolution.Emulator, resolution.Profile),
                 ContentPath = _romM.Playnite.ExpandGameVariables(game, contentPath),
                 Logger = Logger,
             });
@@ -533,6 +534,23 @@ namespace RomM.Saves
             }
 
             return SaveEmulatorResolver.Resolve(_handlers, candidates);
+        }
+
+        private string LaunchArgumentsOf(Emulator emulator, EmulatorProfile profile)
+        {
+            if (profile is CustomEmulatorProfile custom)
+                return custom.Arguments;
+
+            if (!(profile is BuiltInEmulatorProfile builtIn))
+                return null;
+
+            if (builtIn.OverrideDefaultArgs)
+                return builtIn.CustomArguments;
+
+            return _romM.Playnite.Emulation.Emulators?
+                .FirstOrDefault(e => e.Id == emulator.BuiltInConfigId)?
+                .Profiles?.FirstOrDefault(p => p.Name == builtIn.BuiltInProfileName)?
+                .StartupArguments;
         }
 
         private static EmulatorProfile ProfileOf(Emulator emulator, string profileId)

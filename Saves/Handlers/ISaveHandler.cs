@@ -48,6 +48,9 @@ namespace RomM.Saves.Handlers
         /// </summary>
         public EmulatorProfile Profile { get; set; }
 
+        /// <summary>The arguments the profile starts the emulator with, or null when unknown.</summary>
+        public string LaunchArguments { get; set; }
+
         /// <summary>The ROM's path with Playnite's variables already expanded.</summary>
         public string ContentPath { get; set; }
 
