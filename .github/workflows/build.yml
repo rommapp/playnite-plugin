@@ -35,6 +35,49 @@ jobs:
         run: |
           msbuild RomM.csproj /p:Configuration=Release /p:Platform="AnyCPU" /p:RestorePackages=false
 
+      # Signing is skipped until the SIGNPATH_ORGANIZATION_ID repository variable is set.
+      # It has to happen before packing, because the .pext contains the DLL.
+      - name: Warn when signing is not configured
+        if: vars.SIGNPATH_ORGANIZATION_ID == ''
+        run: |
+          Write-Output "::warning::SIGNPATH_ORGANIZATION_ID is not set, so RomM.dll will be packed unsigned."
+
+      - name: Upload unsigned DLL
+        id: upload-unsigned
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-dll
+          path: bin/Release/net462/RomM.dll
+          if-no-files-found: error
+
+      # Waits up to an hour for an approver to accept the request in SignPath.
+      - name: Sign DLL with SignPath
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: playnite-plugin
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+
+      - name: Verify signature and replace DLL
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        run: |
+          $signature = Get-AuthenticodeSignature .\signed\RomM.dll
+          $signature | Format-List Status, StatusMessage, SignerCertificate, TimeStamperCertificate
+          if ($signature.Status -ne "Valid") {
+            throw "RomM.dll signature is $($signature.Status), expected Valid."
+          }
+          if (-not $signature.TimeStamperCertificate) {
+            throw "RomM.dll signature has no timestamp."
+          }
+          Copy-Item .\signed\RomM.dll .\bin\Release\net462\RomM.dll -Force
+
       - name: Setup Playnite
         run: |
           Invoke-WebRequest -Uri "https://github.com/JosefNemec/Playnite/releases/download/10.35/Playnite1035.zip" -OutFile "Playnite.zip"
