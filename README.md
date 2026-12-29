@@ -29,6 +29,20 @@ This plugin allows you to import your RomM library into Playnite. It queries the
 
 To install and configure the RomM Playnite plugin, check out the [Installation Guide][docs-installation-guide]
 
+# Code signing policy
+
+> [!NOTE]
+> Releases are not signed yet. This policy applies from the first signed release onwards.
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+Only `RomM.dll` is signed. It is built from this repository by [GitHub Actions](./.github/workflows/build.yml), and every release needs manual approval before it is signed. Third-party libraries are included as published by their authors, and some of them are unsigned.
+
+- Committers and reviewers: [Core developers](https://github.com/orgs/rommapp/teams/core-developers)
+- Approvers: [Organization owners](https://github.com/orgs/rommapp/people?query=role%3Aowner)
+
+**Privacy policy:** This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. The plugin communicates with the RomM server that you configure, including to sync saves when you enable that feature.
+
 # Contributing
 
 To contribute to RomM Playnite plugin, please check [Contribution Guide](./CONTRIBUTING.md)
